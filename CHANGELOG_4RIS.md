@@ -101,3 +101,5 @@ Axe X borné exactement à la période choisie (1H/2H/3H). Voir releases\v3.1.9-
 ## v3.1.10-4RIS — pistes 4, 6, 9 (difficulté auto, rapport auto, /metrics Prometheus)
 ## v3.1.11-4RIS — pistes 7, 8 (équilibre des domaines, modèle thermique)
 Voir releases\v3.1.10-4RIS et v3.1.11-4RIS (RELEASE.md). Reste : piste 5 (registres ASIC, v3.1.12).
+
+## v3.1.12-4RIS — statistiques pistes 1-9 (ExtraBoard), menu ChangeLog, mise à jour via GitHub Oxyzen-Chris/ESP-Miner-4RIS. Interface uniquement. SHA-256 90A5C89A2EBE9484E98E218EE6F6E04B05C4C08E118677835D9BB6D2A4C2E871
