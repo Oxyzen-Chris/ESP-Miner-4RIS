@@ -430,6 +430,9 @@ components:
         asicRegTune:
           type: number
           description: 1 = experimental ASIC register profile enabled (applied at ASIC init, needs a restart)
+        asicClkDelayApplied:
+          type: number
+          description: Core clock delay register value actually written to the ASIC at the last start
         asicClkDelay:
           type: number
           description: Core clock delay register value used when asicRegTune is 1 (default 8 = 0x08)

@@ -16,6 +16,7 @@ interface Point {
   jth: number;
   freq: number;
   volt: number;
+  eraw?: number;
 }
 
 interface VmapEntry { freq: number; mv: number; }
@@ -56,6 +57,52 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
     private toastr: ToastrService,
     private cdr: ChangeDetectorRef
   ) {}
+
+  public regChart: any = { datasets: [] };
+  public regOptions: any = this.buildOptions('Errors %', 'GH/s');
+  public regStats = { n: 0, minutes: 0, errAvg: 0, errMax: 0, hrAvg: 0 };
+
+  get clkApplied(): number {
+    return this.info?.asicClkDelayApplied ?? 16;
+  }
+
+  onClkDelayChange(value: string) {
+    this.systemService.updateSystem('', { asicClkDelay: Number(value) }).subscribe({
+      next: () => {
+        if (this.restartModal) this.restartModal.isVisible = true;
+        this.cdr.markForCheck();
+      },
+      error: () => this.toastr.error('Failed to save the ASIC register setting')
+    });
+  }
+
+  private rebuildRegChart() {
+    const bootT = Date.now() - (this.info?.uptimeSeconds ?? 0) * 1000;
+    const now = Date.now();
+    const pts = this.history.filter(p => p.t >= bootT && p.eraw !== undefined);
+    const e = pts.map(p => p.eraw as number);
+    const avg = (a: number[]) => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : 0);
+    this.regStats = {
+      n: pts.length,
+      minutes: (now - bootT) / 60000,
+      errAvg: avg(e),
+      errMax: e.length ? Math.max(...e) : 0,
+      hrAvg: avg(pts.map(p => p.hr)),
+    };
+    this.regOptions.scales.x.min = bootT;
+    this.regOptions.scales.x.max = now;
+    const line = (label: string, data: any[], color: string, axis: string, dash?: number[]) => ({
+      label, data, borderColor: color, backgroundColor: color + '33', yAxisID: axis,
+      pointRadius: 0, borderWidth: 2, tension: 0.25, borderDash: dash,
+    });
+    this.regChart = {
+      datasets: [
+        line('Errors %', pts.map(p => ({ x: p.t, y: p.eraw })), '#eab308', 'y'),
+        line('Reference 1.38%', [{ x: bootT, y: 1.38 }, { x: now, y: 1.38 }], '#9ca3af', 'y', [6, 4]),
+        line('Hashrate (GH/s)', pts.map(p => ({ x: p.t, y: p.hr })), '#3b82f6', 'y1'),
+      ]
+    };
+  }
 
   onRegTuneChange(value: string) {
     this.systemService.updateSystem('', { asicRegTune: Number(value) }).subscribe({
@@ -213,6 +260,7 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
       jth: info.autotuneJth || jth,
       freq: info.frequency,
       volt: info.coreVoltage,
+      eraw: info.errorPercentage ?? 0,
     });
 
     const cutoff = now - MAX_RANGE_H * 3600_000;
@@ -269,6 +317,7 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
 
   // --- charts ---------------------------------------------------------------
   private rebuildCharts() {
+    this.rebuildRegChart();
     const since = Date.now() - this.rangeHours * 3600_000;
     const pts = this.history.filter(p => p.t >= since);
     const now = Date.now();

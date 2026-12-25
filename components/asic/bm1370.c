@@ -91,6 +91,11 @@ void BM1370_set_clock_delay_ctrl(uint8_t value)
     s_clock_delay_ctrl = value;
 }
 
+uint8_t BM1370_get_clock_delay_ctrl(void)
+{
+    return s_clock_delay_ctrl;
+}
+
 static void BM1370_write_clock_delay_ctrl(uint8_t chip_addr, uint8_t header)
 {
     _send_BM1370(header,

@@ -191,7 +191,13 @@
       <div class="label"><i class="pi pi-microchip"></i> 5 · ASIC registers</div>
       @if (i.ASICModel === 'BM1370') {
         <div class="kv"><span>Status</span><b [class.bad-text]="i.asicRegTune !== 1">{{ i.asicRegTune === 1 ? 'Enabled' : 'Disabled' }}</b></div>
-        <div class="kv"><span>Clock delay register</span><b>0x{{ (i.asicRegTune === 1 ? (i.asicClkDelay ?? 8) : 16).toString(16).toUpperCase() }}</b></div>
+        <div class="kv"><span>Clock delay register</span>
+          <select class="reg-select" (change)="onClkDelayChange($any($event.target).value)">
+            <option value="16" [selected]="(i.asicClkDelay ?? 8) !== 8">0x10</option>
+            <option value="8" [selected]="(i.asicClkDelay ?? 8) === 8">0x08</option>
+          </select>
+        </div>
+        <div class="kv"><span>Applied now</span><b>0x{{ clkApplied.toString(16).toUpperCase().padStart(2, '0') }}</b></div>
         <select class="reg-select" (change)="onRegTuneChange($any($event.target).value)">
           <option value="0" [selected]="i.asicRegTune !== 1">Disable</option>
           <option value="1" [selected]="i.asicRegTune === 1">Enable</option>
@@ -232,6 +238,23 @@
       <div class="kv"><span>Endpoint</span><b><a href="/metrics" target="_blank">/metrics</a></b></div>
       <div class="sub">Every numeric field of the system info, ready for Prometheus / Grafana.</div>
     </div>
+  </div>
+
+  <h3 class="section">5 · ASIC register monitoring</h3>
+  <div class="grid-detail">
+    <div class="card">
+      <div class="label"><i class="pi pi-chart-bar"></i> Since last restart <span>(0x{{ clkApplied.toString(16).toUpperCase().padStart(2, '0') }})</span></div>
+      <div class="kv"><span>Duration</span><b>{{ regStats.minutes | number:'1.0-0' }} min</b></div>
+      <div class="kv"><span>Samples</span><b>{{ regStats.n }}</b></div>
+      <div class="kv"><span>Average errors</span><b>{{ regStats.errAvg | number:'1.2-2' }}%</b></div>
+      <div class="kv"><span>Peak errors</span><b>{{ regStats.errMax | number:'1.2-2' }}%</b></div>
+      <div class="kv"><span>Average hashrate</span><b>{{ regStats.hrAvg | number:'1.0-0' }} GH/s</b></div>
+      <div class="kv"><span>Reference (0x08, 5 min test)</span><b>1.38%</b></div>
+    </div>
+  </div>
+  <div class="card wide">
+    <div class="card-head"><div class="label">CLOCK DELAY — ERRORS &amp; HASHRATE SINCE LAST RESTART</div></div>
+    <div class="chart-box small"><app-chart [data]="regChart" [options]="regOptions"></app-chart></div>
   </div>
 </div>
 } @else {
