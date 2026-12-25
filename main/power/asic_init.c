@@ -7,6 +7,8 @@
 #include "asic_common.h"
 #include "serial.h"
 #include "asic_reset.h"
+#include "bm1370.h"
+#include "nvs_config.h"
 
 static const char *TAG = "asic_init";
 
@@ -73,6 +75,10 @@ uint8_t asic_initialize(GlobalState *GLOBAL_STATE, asic_init_mode_t mode, uint32
 
         ESP_LOGI(TAG, "Detecting ASIC chips... attempt %u/%u", attempt, max_attempts);
         clear_asic_chain_error();
+        // Experimental register profile (opt-in): default value is used unless enabled
+        BM1370_set_clock_delay_ctrl(nvs_config_get_bool(NVS_CONFIG_ASIC_REG_TUNE)
+                                        ? (uint8_t) nvs_config_get_u16(NVS_CONFIG_ASIC_CLK_DELAY)
+                                        : 0x10);
         chip_count = ASIC_init(GLOBAL_STATE);
 
         if (chip_count > 0) {

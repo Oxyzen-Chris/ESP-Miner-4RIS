@@ -427,6 +427,12 @@ components:
         autotuneMaxJthX10:
           type: number
           description: Autotune efficiency limit in tenths of J/TH (per device)
+        asicRegTune:
+          type: number
+          description: 1 = experimental ASIC register profile enabled (applied at ASIC init, needs a restart)
+        asicClkDelay:
+          type: number
+          description: Core clock delay register value used when asicRegTune is 1 (default 8 = 0x08)
         autoShareDiff:
           type: number
           description: 1 = adapt the suggested pool share difficulty to the hashrate (Stratum V1)

@@ -1,4 +1,6 @@
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { ToastrService } from 'ngx-toastr';
+import { ModalComponent } from '../modal/modal.component';
 import { Subject, takeUntil } from 'rxjs';
 import { SystemInfo as ISystemInfo } from 'src/app/generated/models';
 import { LiveDataService } from 'src/app/services/live-data.service';
@@ -46,11 +48,37 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
   public vmap: VmapEntry[] = [];
   public vfail: VmapEntry[] = [];
 
+  @ViewChild('restartModal') restartModal?: ModalComponent;
+
   constructor(
     private live: LiveDataService,
     private systemService: SystemApiService,
+    private toastr: ToastrService,
     private cdr: ChangeDetectorRef
   ) {}
+
+  onRegTuneChange(value: string) {
+    this.systemService.updateSystem('', { asicRegTune: Number(value) }).subscribe({
+      next: () => {
+        if (this.restartModal) this.restartModal.isVisible = true;
+        this.cdr.markForCheck();
+      },
+      error: () => this.toastr.error('Failed to save the ASIC register setting')
+    });
+  }
+
+  restartNow() {
+    if (this.restartModal) this.restartModal.isVisible = false;
+    this.systemService.restart().subscribe({
+      next: () => this.toastr.success('Restart command sent.'),
+      error: () => this.toastr.error('Failed to restart device')
+    });
+  }
+
+  restartLater() {
+    if (this.restartModal) this.restartModal.isVisible = false;
+    this.toastr.info('The setting will be applied at the next restart.');
+  }
 
   ngOnInit() {
     this.restoreHistory();

@@ -84,10 +84,17 @@ static int address_interval;
 
 static void _send_BM1370(uint8_t header, const uint8_t * data, uint8_t data_len, bool debug);
 
+static uint8_t s_clock_delay_ctrl = BM1370_CLOCK_DELAY_CTRL_VALUE;
+
+void BM1370_set_clock_delay_ctrl(uint8_t value)
+{
+    s_clock_delay_ctrl = value;
+}
+
 static void BM1370_write_clock_delay_ctrl(uint8_t chip_addr, uint8_t header)
 {
     _send_BM1370(header,
-                 (uint8_t[]){chip_addr, CORE_REGISTER_CONTROL, 0x80, 0x00, 0x80, BM1370_CLOCK_DELAY_CTRL_VALUE},
+                 (uint8_t[]){chip_addr, CORE_REGISTER_CONTROL, 0x80, 0x00, 0x80, s_clock_delay_ctrl},
                  6,
                  BM1370_SERIALTX_DEBUG);
 }
