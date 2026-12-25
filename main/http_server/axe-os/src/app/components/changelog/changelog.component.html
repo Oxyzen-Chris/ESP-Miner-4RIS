@@ -1,0 +1,35 @@
+<div class="card">
+  <h2>ChangeLog</h2>
+  <p class="intro">Firmware 4RiS · <a [href]="repoUrl + '/releases'" target="_blank" rel="noopener">{{ repoUrl }}</a></p>
+
+  @if (loading) {
+    <p>Loading…</p>
+  }
+  @if (error) {
+    <p class="err">{{ error }}</p>
+  }
+
+  @for (r of releases; track r.id) {
+    <div class="rel">
+      <div class="row"><b>Published:</b><span>{{ r.published_at | date:'mediumDate' }}</span></div>
+      <div class="row">
+        <b>File name:</b>
+        @if (assetUrl(r)) {
+          <a [href]="assetUrl(r)">{{ assetName(r) }}</a>
+        } @else {
+          <span>{{ assetName(r) }}</span>
+        }
+      </div>
+      <button class="tog" (click)="toggle(r)">
+        <i class="pi" [class.pi-chevron-up]="expanded.has(r.id)" [class.pi-chevron-down]="!expanded.has(r.id)"></i>
+        {{ expanded.has(r.id) ? 'HIDE THE CHANGELOG' : 'SHOW THE CHANGELOG' }}
+      </button>
+      @if (expanded.has(r.id)) {
+        <div class="body">
+          <h2 class="rt">{{ r.name || r.tag_name }}</h2>
+          <div [innerHTML]="markdown(r.body)"></div>
+        </div>
+      }
+    </div>
+  }
+</div>

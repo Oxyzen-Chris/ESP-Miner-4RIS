@@ -1,0 +1,227 @@
+@if (info; as i) {
+<div class="ed">
+  <!-- KPI -->
+  <div class="grid-kpi">
+    <div class="card">
+      <div class="label"><i class="pi pi-bolt"></i> Hashrate</div>
+      <div class="value">{{ i.hashRate | number:'1.1-1' }} <small>GH/s</small></div>
+      <div class="sub">Expected {{ i.expectedHashrate | number:'1.0-0' }} GH/s · {{ hashPct | number:'1.0-0' }}%</div>
+      <div class="bar"><span [style.width.%]="hashPct > 100 ? 100 : hashPct"></span></div>
+    </div>
+    <div class="card">
+      <div class="label"><i class="pi pi-check-circle"></i> Shares</div>
+      <div class="value">{{ i.sharesAccepted | number }} <small class="bad-text">/ {{ i.sharesRejected | number }} rej.</small></div>
+      <div class="sub">Rejected {{ rejectedPct | number:'1.2-2' }}% · Pool diff {{ diff(i.poolDifficulty) }}</div>
+    </div>
+    <div class="card">
+      <div class="label"><i class="pi pi-gauge"></i> Efficiency</div>
+      <div class="value">{{ jth | number:'1.1-1' }} <small>J/TH</small></div>
+      <div class="sub">{{ i.power | number:'1.1-1' }} W · limit {{ (i.autotuneMaxJthX10 ?? 0) / 10 | number:'1.1-1' }} J/TH</div>
+    </div>
+    <div class="card">
+      <div class="label"><i class="pi pi-star"></i> Best difficulty</div>
+      <div class="value">{{ diff(i.bestDiff) }}</div>
+      <div class="sub">Session {{ diff(i.bestSessionDiff) }} · Network {{ diff(i.networkDifficulty) }}</div>
+    </div>
+  </div>
+
+  <!-- Performance chart -->
+  <div class="card wide">
+    <div class="card-head">
+      <div class="label">PERFORMANCE OVER TIME</div>
+      <div class="tools">
+        @for (h of [1, 2, 3]; track h) {
+          <button class="btn" [class.active]="rangeHours === h" (click)="setRange(h)">{{ h }}H</button>
+        }
+        <span class="auto"><span class="dot"></span> Auto-refresh 10s</span>
+        <button class="btn" (click)="toggleChart()">{{ chartVisible ? 'Hide' : 'Show' }}</button>
+      </div>
+    </div>
+    @if (chartVisible) {
+      <div class="chart-box"><app-chart [data]="perfChart" [options]="perfOptions"></app-chart></div>
+    }
+  </div>
+
+  <!-- Detail cards -->
+  <div class="grid-detail">
+    <div class="card pool-card">
+      <div class="card-head">
+        <div class="label">Pool</div>
+        <a routerLink="/pool" class="edit-link" appTooltip="Edit pool configuration"><i class="pi pi-pencil"></i></a>
+      </div>
+      <div class="pool-main">
+        <span class="pool-logo"><i class="pi pi-bitcoin"></i></span>
+        <div class="pool-name">
+          <div data-no-i18n><b>{{ i.isUsingFallbackStratum ? i.fallbackStratumURL : i.stratumURL }}</b><span class="port">:{{ i.isUsingFallbackStratum ? i.fallbackStratumPort : i.stratumPort }}</span></div>
+          <div class="pool-sub"><span>{{ i.isUsingFallbackStratum ? 'FALLBACK' : 'PRIMARY' }}</span> · <span data-no-i18n>{{ i.isUsingFallbackStratum ? (i.fallbackStratumProtocol ?? 'SV1') : i.stratumProtocol }}</span></div>
+        </div>
+        <span class="status-dot" [class.up]="(i.poolConnectedSeconds ?? 0) > 0 || i.responseTime > 0"></span>
+      </div>
+      <div class="pool-stats">
+        <div><b data-no-i18n>{{ diff(i.poolDifficulty) }}</b><span>Difficulty</span></div>
+        <div><b data-no-i18n>{{ connectedFor(i.poolConnectedSeconds) }}</b><span>Connected for</span></div>
+        <div><b class="bad-text" data-no-i18n>{{ rejectedPct | number:'1.2-2' }}<small>%</small></b><span>Rejected</span></div>
+        <div><b data-no-i18n>{{ i.responseTime > 0 ? (i.responseTime | number:'1.0-0') : '--' }}<small>ms</small></b><span>Ping</span></div>
+        <div><b data-no-i18n>{{ lossPct | number:'1.0-0' }}<small>%</small></b><span>Loss</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-bolt"></i> Power</div>
+      <div class="kv"><span>Power</span><b>{{ i.power | number:'1.1-1' }} W / {{ i.maxPower | number:'1.0-0' }} W</b></div>
+      <div class="kv"><span>Input</span><b>{{ i.voltage / 1000 | number:'1.2-2' }} V</b></div>
+      <div class="kv"><span>Current</span><b>{{ i.current / 1000 | number:'1.2-2' }} A</b></div>
+      <div class="kv"><span>Efficiency</span><b>{{ jth | number:'1.1-1' }} J/TH</b></div>
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-sun"></i> Heat</div>
+      <div class="gauges">
+        <div class="gauge" [style.background]="gauge(i.temp, 100)"><div [ngClass]="tempClass(i.temp)">{{ i.temp | number:'1.0-0' }}°<small>ASIC</small></div></div>
+        <div class="gauge" [style.background]="gauge(i.vrTemp, 100)"><div [ngClass]="tempClass(i.vrTemp - 12)">{{ i.vrTemp | number:'1.0-0' }}°<small>VR</small></div></div>
+      </div>
+      <div class="kv"><span>Fan</span><b>{{ i.fanspeed | number:'1.0-0' }}% · {{ i.fanrpm }} rpm</b></div>
+      <div class="kv"><span>Fan target</span><b>{{ i.fanSetpointEff ?? i.temptarget }}°C (base {{ i.temptarget }}°C)</b></div>
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-microchip"></i> Performance</div>
+      <div class="kv"><span>ASIC</span><b>{{ i.ASICModel }}</b></div>
+      <div class="kv"><span>Frequency</span><b>{{ i.frequency }} MHz</b></div>
+      <div class="kv"><span>Core voltage</span><b>{{ i.coreVoltage }} mV (actual {{ i.coreVoltageActual | number:'1.0-0' }})</b></div>
+      <div class="kv"><span>HW errors</span><b>{{ i.errorPercentage | number:'1.2-2' }}%</b></div>
+      <div class="kv"><span>Hashrate 1m/10m/1h</span><b>{{ i.hashRate_1m | number:'1.0-0' }} / {{ i.hashRate_10m | number:'1.0-0' }} / {{ i.hashRate_1h | number:'1.0-0' }}</b></div>
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-clock"></i> Uptime / Host</div>
+      <div class="kv"><span>Uptime</span><b>{{ uptime(i.uptimeSeconds) }}</b></div>
+      <div class="kv"><span>Host</span><b>{{ i.hostname }}</b></div>
+      <div class="kv"><span>IP</span><b>{{ i.ipv4 }}</b></div>
+      <div class="kv"><span>Wi-Fi</span><b>{{ i.wifiRSSI }} dBm</b></div>
+      <div class="kv"><span>Version</span><b>{{ i.version }}</b></div>
+      <div class="kv"><span>Free heap</span><b>{{ i.freeHeap / 1024 | number:'1.0-0' }} kB</b></div>
+    </div>
+  </div>
+
+  <!-- 4RiS autotune section -->
+  <h3 class="section">4RiS · Autotune &amp; diagnostics</h3>
+  <div class="card wide">
+    <div class="card-head"><div class="label">AUTOTUNE — FREQUENCY, ERRORS &amp; EFFICIENCY</div></div>
+    <div class="chart-box small"><app-chart [data]="tuneChart" [options]="tuneOptions"></app-chart></div>
+  </div>
+
+  <div class="grid-detail">
+    <div class="card">
+      <div class="label"><i class="pi pi-sliders-h"></i> Autotune</div>
+      <div class="kv"><span>State</span><b [class.bad-text]="autotuneLabel === 'Fault'">{{ autotuneLabel }}</b></div>
+      <div class="kv"><span>Target</span><b>{{ i.targetFrequency ?? i.frequency }} MHz → ceiling {{ i.autotuneMaxFreq ?? '-' }} MHz</b></div>
+      <div class="kv"><span>Window errors</span><b>{{ (i.autotuneErrorPct ?? 0) | number:'1.2-2' }}%</b></div>
+      <div class="kv"><span>Window J/TH</span><b>{{ (i.autotuneJth ?? 0) | number:'1.1-1' }}</b></div>
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-database"></i> Voltage memory (at_vmap)</div>
+      @for (e of vmap; track e.freq) {
+        <div class="kv"><span>{{ e.freq }} MHz</span><b>{{ e.mv }} mV</b></div>
+      } @empty {
+        <div class="sub">No entry yet</div>
+      }
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-ban"></i> Failed undervolts (at_vfail)</div>
+      @for (e of vfail; track e.freq) {
+        <div class="kv"><span>{{ e.freq }} MHz</span><b class="bad-text">≤ {{ e.mv }} mV</b></div>
+      } @empty {
+        <div class="sub">No failure recorded</div>
+      }
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-wave-pulse"></i> ASIC UART link</div>
+      <div class="kv"><span>Frames OK</span><b>{{ (i.uartFramesOk ?? 0) | number }}</b></div>
+      <div class="kv"><span>CRC errors</span><b [class.bad-text]="(i.uartCrcErrors ?? 0) > 0">{{ i.uartCrcErrors ?? 0 }}</b></div>
+      <div class="kv"><span>Preamble errors</span><b>{{ i.uartPreambleErrors ?? 0 }}</b></div>
+      <div class="kv"><span>Length errors</span><b>{{ i.uartLengthErrors ?? 0 }}</b></div>
+      <div class="kv"><span>Error rate</span><b>{{ uartErrorPct | number:'1.3-3' }}%</b></div>
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-stopwatch"></i> Job latency</div>
+      <div class="kv"><span>Clean job → ASIC</span><b>{{ ms(i.cleanJobLatencyUs) }} ms</b></div>
+      <div class="kv"><span>Job build (avg)</span><b>{{ ms(i.jobBuildAvgUs) }} ms</b></div>
+      <div class="kv"><span>UART send (avg)</span><b>{{ ms(i.jobSendAvgUs) }} ms</b></div>
+    </div>
+  </div>
+
+  <!-- 4RiS tracks 1 to 9 -->
+  <h3 class="section">4RiS · Tracks 1 to 9</h3>
+  <div class="grid-detail">
+    <div class="card">
+      <div class="label"><i class="pi pi-sync"></i> 1 · Adaptive fan</div>
+      <div class="kv"><span>Base setpoint</span><b>{{ i.temptarget }} °C</b></div>
+      <div class="kv"><span>Effective setpoint</span><b>{{ i.fanSetpointEff ?? i.temptarget }} °C</b></div>
+      <div class="kv"><span>Fan speed</span><b>{{ i.fanspeed | number:'1.0-0' }}% · {{ i.fanrpm }} rpm</b></div>
+      <div class="kv"><span>Mode</span><b>{{ i.autofanspeed === 1 ? 'Automatic' : 'Manual' }}</b></div>
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-ban"></i> 2 · Failed undervolts memory</div>
+      <div class="kv"><span>Failed entries</span><b>{{ vfail.length }}</b></div>
+      <div class="kv"><span>Validated voltages</span><b>{{ vmap.length }}</b></div>
+      <div class="kv"><span>Lowest validated</span><b>{{ lowestVoltage }}</b></div>
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-flag"></i> 3 · Per-device limits</div>
+      <div class="kv"><span>Frequency ceiling</span><b>{{ i.autotuneMaxFreq ?? '-' }} MHz</b></div>
+      <div class="kv"><span>J/TH limit</span><b>{{ (i.autotuneMaxJthX10 ?? 0) / 10 | number:'1.1-1' }}</b></div>
+      <div class="kv"><span>J/TH measured</span><b>{{ (i.autotuneJth ?? 0) | number:'1.1-1' }}</b></div>
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-bullseye"></i> 4 · Automatic share difficulty</div>
+      <div class="kv"><span>Mode</span><b>{{ i.autoShareDiff === 1 ? 'Enabled' : 'Disabled' }}</b></div>
+      <div class="kv"><span>Suggested to the pool</span><b>{{ i.autoShareDiffSuggested ? (i.autoShareDiffSuggested | number) : '-' }}</b></div>
+      <div class="kv"><span>Pool difficulty</span><b>{{ i.poolDifficulty | number }}</b></div>
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-microchip"></i> 5 · ASIC registers</div>
+      <div class="kv"><span>Status</span><b>Not enabled (default values)</b></div>
+      <div class="sub">Experimental track, tested on the development device only.</div>
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-file"></i> 6 · End-of-monitoring report</div>
+      <div class="kv"><span>Generated by</span><b>PC script</b></div>
+      <div class="sub">scripts/make_report.ps1 builds the report from the monitoring CSV.</div>
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-th-large"></i> 7 · Hash domains</div>
+      <div class="kv"><span>Balance</span><b [class.bad-text]="(i.domainBalance ?? 1) < 0.7">{{ (i.domainBalance ?? 1) * 100 | number:'1.0-0' }}%</b></div>
+      <div class="kv"><span>Weakest domain</span><b>{{ (i.weakDomain ?? -1) >= 0 ? '#' + i.weakDomain : '-' }}</b></div>
+      <div class="bar"><span [style.width.%]="(i.domainBalance ?? 1) * 100"></span></div>
+      <div class="sub">Instability threshold: 70%.</div>
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-chart-line"></i> 8 · Thermal model</div>
+      <div class="kv"><span>ASIC temperature</span><b>{{ i.temp | number:'1.1-1' }} °C</b></div>
+      <div class="kv"><span>Trend</span><b>{{ (i.tempTrendCPerMin ?? 0) | number:'1.2-2' }} °C/min</b></div>
+      <div class="kv"><span>Predicted in 10 min</span><b [class.bad-text]="(i.tempPredicted10m ?? 0) >= 63">{{ (i.tempPredicted10m ?? i.temp) | number:'1.1-1' }} °C</b></div>
+      <div class="kv"><span>Anticipated back-offs</span><b>{{ i.thermalBackoffs ?? 0 }}</b></div>
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-share-alt"></i> 9 · Prometheus export</div>
+      <div class="kv"><span>Endpoint</span><b><a href="/metrics" target="_blank">/metrics</a></b></div>
+      <div class="sub">Every numeric field of the system info, ready for Prometheus / Grafana.</div>
+    </div>
+  </div>
+</div>
+} @else {
+  <div class="ed"><div class="card">Loading…</div></div>
+}

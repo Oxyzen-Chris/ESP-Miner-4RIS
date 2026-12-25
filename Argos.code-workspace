@@ -1,0 +1,25 @@
+{
+    "folders": [
+        { "name": "Argos (ESP-Miner firmware)", "path": "." },
+        { "name": "Axe-OS (Angular)", "path": "main/http_server/axe-os" }
+    ],
+    "settings": {
+        "idf.espIdfPathWin": "C:\\esp\\v6.0.2\\esp-idf",
+        "idf.toolsPathWin": "C:\\Espressif",
+        "idf.pythonInstallPath": "C:\\Espressif\\python_env",
+        "idf.currentSetup": "C:\\esp\\v6.0.2\\esp-idf",
+        "idf.flashType": "UART",
+        "idf.adapterTargetName": "esp32s3",
+        "files.exclude": { "**/node_modules": true, "**/build": false },
+        "search.exclude": { "**/node_modules": true, "**/dist": true, "**/build": true }
+    },
+    "extensions": {
+        "recommendations": [
+            "espressif.esp-idf-extension",
+            "ms-vscode.cpptools",
+            "Angular.ng-template",
+            "ms-azuretools.vscode-docker",
+            "dbaeumer.vscode-eslint"
+        ]
+    }
+}

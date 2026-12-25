@@ -1,0 +1,12 @@
+<div class="card greet">
+  <h1 class="gothic title">Greetings</h1>
+  <p class="gothic big">4RiS</p>
+  <p class="gothic text">Thank you for using the 4RiS firmware, an optimised version of ESP-Miner for the Bitaxe.</p>
+  <p class="gothic text">This work is free and open source. If it helped you gain hashrate, stability or efficiency, you can support its development with a Bitcoin donation.</p>
+  <p class="addr" data-no-i18n>{{ address }}</p>
+  <div class="actions">
+    <a class="btn btn-primary" [href]="uri"><i class="pi pi-bitcoin"></i> Donate with my wallet</a>
+    <button class="btn" type="button" (click)="copy()"><i class="pi pi-copy"></i> {{ copied ? 'Copied!' : 'Copy address' }}</button>
+  </div>
+  <p class="gothic text small">Every satoshi helps to keep improving the firmware. Thank you!</p>
+</div>

@@ -1,0 +1,13 @@
+.intro { opacity: .7; margin-top: 0; a { text-decoration: underline; } }
+.err { color: #ef4444; }
+.rel { padding: 1rem 0; border-top: 1px solid rgba(255,255,255,.1); }
+.row { display: flex; justify-content: space-between; margin-bottom: .75rem; a { text-decoration: underline; } }
+.tog {
+  background: rgba(255,255,255,.05); color: inherit; border: 1px solid rgba(255,255,255,.2);
+  border-radius: 6px; padding: .35rem .9rem; font-size: .7rem; letter-spacing: .05em; cursor: pointer;
+}
+.body {
+  margin-top: 1rem; line-height: 1.6;
+  .rt { font-size: 1.8rem; margin: .5rem 0 1rem; }
+  ::ng-deep { h2, h3, h4 { margin: 1.2rem 0 .6rem; } p { margin: .5rem 0; } ul { margin: .5rem 0 .5rem 1.2rem; list-style: disc; } a { text-decoration: underline; } code { background: rgba(255,255,255,.1); border-radius: 4px; padding: 0 .25rem; } }
+}

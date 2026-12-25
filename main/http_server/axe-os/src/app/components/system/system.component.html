@@ -1,0 +1,59 @@
+@if (systemRows$ | async; as rows) {
+  <div class="system-grid">
+  <div class="card">
+    <h2>System</h2>
+    <div class="mt-4">
+      <table>
+        @for (row of rows; track trackByRowLabel($index, row)) {
+          <tr>
+            <td class="text-secondary align-top whitespace-nowrap pr-4 py-1" [ngClass]="row.class">{{ row.label }}</td>
+            <td class="align-top line-break-anywhere py-1" [ngClass]="(row.class || '') + ' ' + (row.valueClass || '')" [style.color]="row.color || null" [attr.sensitive-data]="row.isSensitiveData ? '' : null" [appTooltip]="row.tooltip ?? ''">{{ row.value }}</td>
+          </tr>
+        }
+      </table>
+      <button class="btn btn-primary mt-5" (click)="identifyDevice()">
+        Identify device
+      </button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Overview</h2>
+    <div class="mt-4">
+      <table>
+        <tr>
+          <td class="text-secondary align-top whitespace-nowrap pr-4 py-2">Model</td>
+          <td class="align-top py-2" data-no-i18n>{{ pick(rows, 'Device Model') }} {{ pick(rows, 'Board Version') }} ({{ pick(rows, 'ASIC Type').trim() }})</td>
+        </tr>
+        <tr>
+          <td class="text-secondary align-top whitespace-nowrap pr-4 py-2">Uptime</td>
+          <td class="align-top py-2">
+            <span class="mr-3">{{ pick(rows, 'Uptime') }}</span>
+            <button class="btn btn-primary" (click)="restart()">Restart</button>
+          </td>
+        </tr>
+        <tr>
+          <td class="text-secondary align-top whitespace-nowrap pr-4 py-2">Last reset reason</td>
+          <td class="align-top py-2">{{ pick(rows, 'Reset Reason') }}</td>
+        </tr>
+        <tr>
+          <td class="text-secondary align-top whitespace-nowrap pr-4 py-2">Wi-Fi status</td>
+          <td class="align-top py-2">{{ pick(rows, 'Wi-Fi Status') }} ({{ pick(rows, 'Wi-Fi RSSI') }})</td>
+        </tr>
+        <tr>
+          <td class="text-secondary align-top whitespace-nowrap pr-4 py-2">MAC address</td>
+          <td class="align-top py-2" sensitive-data data-no-i18n>{{ pick(rows, 'MAC Address') }}</td>
+        </tr>
+        <tr>
+          <td class="text-secondary align-top whitespace-nowrap pr-4 py-2">Free heap memory</td>
+          <td class="align-top py-2" data-no-i18n>{{ pick(rows, 'Free Heap Memory') }} (Internal: {{ pick(rows, '• Internal') }}, PSRAM: {{ pick(rows, '• Spiram') }})</td>
+        </tr>
+        <tr>
+          <td class="text-secondary align-top whitespace-nowrap pr-4 py-2">Version</td>
+          <td class="align-top py-2" data-no-i18n>{{ pick(rows, 'Firmware Version') }} · ESP-IDF {{ pick(rows, 'ESP-IDF Version') }}</td>
+        </tr>
+      </table>
+    </div>
+  </div>
+  </div>
+}
