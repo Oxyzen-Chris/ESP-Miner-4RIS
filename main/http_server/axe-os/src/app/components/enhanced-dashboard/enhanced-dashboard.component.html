@@ -241,10 +241,10 @@
 
     <div class="card">
       <div class="label"><i class="pi pi-bars"></i> Misc · Hashes &amp; blocks</div>
-      <div class="kv"><span>Total hashes</span><b>2<sup>{{ (i.totalLog2Work ?? 0) | number:'1.3-3' }}</sup></b></div>
+      <div class="kv"><span>Total hashes</span><b [title]="(i.totalHashes ?? 0 | number:'1.0-0') + ' total hashes'" style="cursor:help">2<sup>{{ (i.totalLog2Work ?? 0) | number:'1.3-3' }}</sup></b></div>
       <div class="kv"><span>Current block</span><b>{{ i.blockHeight ?? '-' }}</b></div>
       <div class="kv"><span>Blocks worked</span><b>{{ i.blocksWorked ?? 0 }}</b></div>
-      <div class="kv"><span>Hashes on this block</span><b>{{ blockHashesLabel }}</b></div>
+      <div class="kv"><span>Hashes on this block</span><b [title]="(i.blockHashes ?? 0 | number:'1.0-0') + ' hashes'" style="cursor:help">{{ blockHashesLabel }}</b></div>
       <div class="kv"><span>Jobs sent for this block</span><b>{{ i.blockJobs ?? 0 }}</b></div>
       <div class="kv"><span>Network difficulty</span><b>{{ i.networkDifficulty ? (i.networkDifficulty / 1e12 | number:'1.2-2') + ' T' : '-' }}</b></div>
       <div class="kv"><span>Shares accepted</span><b>{{ i.sharesAccepted }}</b></div>

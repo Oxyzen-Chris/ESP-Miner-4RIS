@@ -139,3 +139,10 @@ SHA-256 esp-miner.bin : 97F2066BA3E3413AC3BA6F8FF0B3210242F343DB4596416DA165CFEF
 - Mesure 0x08 sur ~53 min (.37, 690 MHz / 1080 mV, 213 echantillons) : erreurs moyennes 0,99 % (mediane 0,89 %, pic 2,55 %), 1406 GH/s. Test de 5 min precedent : 1,38 %.
 
 SHA-256 esp-miner.bin : CEFB21EEF841E6EF178370A440DAB06B5DFA290282C9285AC11E37F9C833DC73
+
+# v3.1.16-4RIS - Info-bulles sur la carte Divers
+
+- Carte "Divers" : au survol de "Hashes totaux" (2^x) et "Hashes sur ce bloc", la valeur complete s'affiche en info-bulle.
+- Le registre de delai d'horloge reste a 0x08 (active) sur le .37 pour observation.
+
+SHA-256 esp-miner.bin : 18586F52FC658AB0323C0679C075D926CDEDFFA8B145BBD0E1D2AB98099B86D1
