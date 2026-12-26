@@ -146,3 +146,9 @@ SHA-256 esp-miner.bin : CEFB21EEF841E6EF178370A440DAB06B5DFA290282C9285AC11E37F9
 - Le registre de delai d'horloge reste a 0x08 (active) sur le .37 pour observation.
 
 SHA-256 esp-miner.bin : 18586F52FC658AB0323C0679C075D926CDEDFFA8B145BBD0E1D2AB98099B86D1
+
+# v3.1.17-4RIS - Lien vers l'explorateur de blocs
+
+- Carte "Divers" : lien "Dernier bloc mine" vers mempool.space (page du bloc precedent : mineur/pool et adresse de recompense).
+
+SHA-256 esp-miner.bin : 6CE060461D7954FABDDCE41FBACF7C80589054812414FB2D017D29DA27CE9E9C

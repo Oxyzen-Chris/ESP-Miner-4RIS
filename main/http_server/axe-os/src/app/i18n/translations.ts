@@ -434,6 +434,8 @@ export const TRANSLATIONS: Record<string, [string, string, string]> = {
   "Job / extranonce2": ["Job / extranonce2", "Job / extranonce2", "Job / extranonce2"],
   "The ASIC searches the 32-bit nonce (and rolled version bits) until the hash is below the target.": ["L'ASIC cherche le nonce de 32 bits (et les bits de version) jusqu'à obtenir un hash inférieur à la cible.", "El ASIC busca el nonce de 32 bits (y los bits de versión) hasta obtener un hash inferior al objetivo.", "O ASIC procura o nonce de 32 bits (e os bits de versão) até obter um hash inferior ao alvo."],
   "Waiting for the first job (Stratum V1).": ["En attente du premier job (Stratum V1).", "Esperando el primer job (Stratum V1).", "A aguardar o primeiro job (Stratum V1)."],
+  "Last mined block": ["Dernier bloc miné", "Último bloque minado", "Último bloco minerado"],
+  "Open the explorer to see the miner and the reward address of the last block.": ["Ouvre l'explorateur pour voir le mineur et l'adresse de récompense du dernier bloc.", "Abre el explorador para ver el minero y la dirección de recompensa del último bloque.", "Abre o explorador para ver o mineiro e o endereço de recompensa do último bloco."],
   "Clock delay register": ["Registre de délai d'horloge", "Registro de retardo de reloj", "Registo de atraso de relógio"],
   "Disable": ["Désactiver", "Desactivar", "Desativar"],
   "Enable": ["Activer", "Activar", "Ativar"],

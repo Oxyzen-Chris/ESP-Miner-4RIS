@@ -253,6 +253,8 @@
         <div class="sub eq">SHA256(SHA256(header)) ≤ target</div>
         <div class="kv"><span>Version</span><b>0x{{ i.jobVersion }}</b></div>
         <div class="kv"><span>Previous block</span><b class="mono" [title]="i.jobPrevHash">…{{ i.jobPrevHash.slice(-12) }}</b></div>
+        <div class="kv"><span>Last mined block</span><b><a [href]="'https://mempool.space/block/' + i.jobPrevHash" target="_blank" rel="noopener">#{{ (i.blockHeight ?? 1) - 1 }} ↗ mempool.space</a></b></div>
+        <div class="sub">Open the explorer to see the miner and the reward address of the last block.</div>
         <div class="kv"><span>Merkle root</span><b class="mono" [title]="i.jobMerkleRoot">{{ (i.jobMerkleRoot ?? '').slice(0, 12) }}…</b></div>
         <div class="kv"><span>Time</span><b>{{ ntimeLabel }}</b></div>
         <div class="kv"><span>nBits (target)</span><b>0x{{ i.jobNbits }}</b></div>
