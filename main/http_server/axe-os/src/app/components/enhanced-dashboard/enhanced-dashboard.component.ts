@@ -79,6 +79,15 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
     return this.info?.asicClkDelayApplied ?? 16;
   }
 
+  onPoolChange(value: string) {
+    this.systemService.updateSystem('', { useFallbackStratum: Number(value) }).subscribe({
+      next: () => {
+        if (this.restartModal) this.restartModal.isVisible = true;
+      },
+      error: () => this.toastr.error('Failed to change the pool')
+    });
+  }
+
   onClkDelayChange(value: string) {
     this.systemService.updateSystem('', { asicClkDelay: Number(value) }).subscribe({
       next: () => {

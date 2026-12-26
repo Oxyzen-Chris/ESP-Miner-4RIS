@@ -47,7 +47,15 @@
     <div class="card pool-card">
       <div class="card-head">
         <div class="label">Pool</div>
-        <a routerLink="/pool" class="edit-link" appTooltip="Edit pool configuration"><i class="pi pi-pencil"></i></a>
+        <span class="pool-tools">
+          @if (i.fallbackStratumURL) {
+            <select class="reg-select" (change)="onPoolChange($any($event.target).value)">
+              <option value="0" [selected]="!i.isUsingFallbackStratum">Primary</option>
+              <option value="1" [selected]="!!i.isUsingFallbackStratum">Fallback</option>
+            </select>
+          }
+          <a routerLink="/pool" class="edit-link" appTooltip="Edit pool configuration"><i class="pi pi-pencil"></i></a>
+        </span>
       </div>
       <div class="pool-main">
         <span class="pool-logo"><i class="pi pi-bitcoin"></i></span>
