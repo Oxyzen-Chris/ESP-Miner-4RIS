@@ -62,6 +62,19 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
   public regOptions: any = this.buildOptions('Errors %', 'GH/s');
   public regStats = { n: 0, minutes: 0, errAvg: 0, errMax: 0, hrAvg: 0 };
 
+  get blockHashesLabel(): string {
+    const h = this.info?.blockHashes ?? 0;
+    if (h <= 0) return '-';
+    const units = ['', 'k', 'M', 'G', 'T', 'P', 'E'];
+    const e = Math.min(Math.floor(Math.log10(h) / 3), units.length - 1);
+    return (h / Math.pow(1000, e)).toFixed(2) + ' ' + units[e] + 'H';
+  }
+
+  get ntimeLabel(): string {
+    const t = this.info?.jobNtime;
+    return t ? new Date(t * 1000).toLocaleString() : '-';
+  }
+
   get clkApplied(): number {
     return this.info?.asicClkDelayApplied ?? 16;
   }

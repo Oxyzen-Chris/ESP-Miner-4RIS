@@ -622,6 +622,36 @@ components:
         totalLog2Work:
           type: number
           description: Log2 of total hashes
+        blockHashes:
+          type: number
+          description: Hashes done since the current block template started
+        blocksWorked:
+          type: number
+          description: Block templates worked on since boot
+        blockJobs:
+          type: number
+          description: Jobs generated for the current block template
+        jobPrevHash:
+          type: string
+          description: Previous block hash of the current job (display order)
+        jobMerkleRoot:
+          type: string
+          description: Merkle root of the current job (display order)
+        jobId:
+          type: string
+          description: Stratum job id of the current job
+        jobExtranonce2:
+          type: string
+          description: Extranonce2 of the current job
+        jobVersion:
+          type: string
+          description: Block header version (hex) of the current job
+        jobNbits:
+          type: string
+          description: Block header nBits (hex) of the current job
+        jobNtime:
+          type: number
+          description: Block header time of the current job
         sharesPending:
           type: number
           description: Shares submitted but not yet resolved by the pool (SV2; 0 for SV1). Rises while the pool batches/buffers acks, drops to 0 once it catches up.

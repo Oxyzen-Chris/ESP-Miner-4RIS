@@ -140,6 +140,22 @@ static void system_api_add_telemetry(cJSON *root, GlobalState *g) {
     cJSON_AddNumberToObject(root, "uptimeSeconds", g->SYSTEM_MODULE.uptime_seconds);
     cJSON_AddNumberToObject(root, "totalUptimeSeconds", SYSTEM_noinit_get_total_uptime_seconds());
     cJSON_AddNumberToObject(root, "totalHashes", SYSTEM_noinit_get_total_hashes());
+    if (g->job_view.prev_hash[0]) {
+        double bh = SYSTEM_noinit_get_total_hashes() - g->job_view.base_hashes;
+        char hx[16];
+        cJSON_AddNumberToObject(root, "blockHashes", bh > 0 ? bh : 0);
+        cJSON_AddNumberToObject(root, "blocksWorked", g->job_view.blocks_worked);
+        cJSON_AddNumberToObject(root, "blockJobs", g->job_view.jobs_in_block);
+        cJSON_AddStringToObject(root, "jobPrevHash", g->job_view.prev_hash);
+        cJSON_AddStringToObject(root, "jobMerkleRoot", g->job_view.merkle_root);
+        cJSON_AddStringToObject(root, "jobId", g->job_view.job_id);
+        cJSON_AddStringToObject(root, "jobExtranonce2", g->job_view.extranonce2);
+        snprintf(hx, sizeof(hx), "%08lx", (unsigned long) g->job_view.version);
+        cJSON_AddStringToObject(root, "jobVersion", hx);
+        snprintf(hx, sizeof(hx), "%08lx", (unsigned long) g->job_view.nbits);
+        cJSON_AddStringToObject(root, "jobNbits", hx);
+        cJSON_AddNumberToObject(root, "jobNtime", g->job_view.ntime);
+    }
     cJSON_AddNumberToObject(root, "totalLog2Work", SYSTEM_noinit_get_total_log2_work());
     cJSON_AddFloatToObject(root, "cpuUsage", g->SYSTEM_MODULE.cpu_usage);
     cJSON_AddBoolToObject(root, "miningPaused", g->SYSTEM_MODULE.mining_paused);

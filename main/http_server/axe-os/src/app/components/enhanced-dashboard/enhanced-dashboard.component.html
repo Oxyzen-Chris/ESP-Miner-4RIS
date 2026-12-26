@@ -238,6 +238,30 @@
       <div class="kv"><span>Endpoint</span><b><a href="/metrics" target="_blank">/metrics</a></b></div>
       <div class="sub">Every numeric field of the system info, ready for Prometheus / Grafana.</div>
     </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-bars"></i> Misc · Hashes &amp; blocks</div>
+      <div class="kv"><span>Total hashes</span><b>2<sup>{{ (i.totalLog2Work ?? 0) | number:'1.3-3' }}</sup></b></div>
+      <div class="kv"><span>Current block</span><b>{{ i.blockHeight ?? '-' }}</b></div>
+      <div class="kv"><span>Blocks worked</span><b>{{ i.blocksWorked ?? 0 }}</b></div>
+      <div class="kv"><span>Hashes on this block</span><b>{{ blockHashesLabel }}</b></div>
+      <div class="kv"><span>Jobs sent for this block</span><b>{{ i.blockJobs ?? 0 }}</b></div>
+      <div class="kv"><span>Network difficulty</span><b>{{ i.networkDifficulty ? (i.networkDifficulty / 1e12 | number:'1.2-2') + ' T' : '-' }}</b></div>
+      <div class="kv"><span>Shares accepted</span><b>{{ i.sharesAccepted }}</b></div>
+      <div class="kv"><span>Blocks found</span><b>{{ i.blockFound ?? 0 }}</b></div>
+      @if (i.jobPrevHash) {
+        <div class="sub eq">SHA256(SHA256(header)) ≤ target</div>
+        <div class="kv"><span>Version</span><b>0x{{ i.jobVersion }}</b></div>
+        <div class="kv"><span>Previous block</span><b class="mono" [title]="i.jobPrevHash">…{{ i.jobPrevHash.slice(-12) }}</b></div>
+        <div class="kv"><span>Merkle root</span><b class="mono" [title]="i.jobMerkleRoot">{{ (i.jobMerkleRoot ?? '').slice(0, 12) }}…</b></div>
+        <div class="kv"><span>Time</span><b>{{ ntimeLabel }}</b></div>
+        <div class="kv"><span>nBits (target)</span><b>0x{{ i.jobNbits }}</b></div>
+        <div class="kv"><span>Job / extranonce2</span><b class="mono">{{ i.jobId }} / {{ i.jobExtranonce2 }}</b></div>
+        <div class="sub">The ASIC searches the 32-bit nonce (and rolled version bits) until the hash is below the target.</div>
+      } @else {
+        <div class="sub">Waiting for the first job (Stratum V1).</div>
+      }
+    </div>
   </div>
 
   <h3 class="section">5 · ASIC register monitoring</h3>

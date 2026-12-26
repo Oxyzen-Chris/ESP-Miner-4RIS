@@ -211,6 +211,20 @@ typedef struct GlobalState
     char network_diff_string[DIFF_STRING_SIZE];
     char block_signals[MAX_BLOCK_SIGNALS][MAX_BLOCK_SIGNAL_LEN];
     int block_signals_count;
+
+    // Live view of the work currently sent to the ASIC (SV1), for the ExtraBoard "Misc" card
+    struct {
+        double base_hashes;       // cumulative hashes when the current block template started
+        uint32_t blocks_worked;   // block templates seen since boot
+        uint32_t jobs_in_block;   // jobs generated for the current block
+        uint32_t version;
+        uint32_t ntime;
+        uint32_t nbits;
+        char prev_hash[65];       // display order (leading zeros)
+        char merkle_root[65];
+        char job_id[72];
+        char extranonce2[72];
+    } job_view;
 } GlobalState;
 
 #endif /* GLOBAL_STATE_H_ */

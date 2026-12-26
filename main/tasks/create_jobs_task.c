@@ -269,10 +269,41 @@ void create_jobs_task(void *pvParameters)
     }
 }
 
+static void hex_reversed(const uint8_t *src, size_t n, char *dst)
+{
+    for (size_t i = 0; i < n; i++) {
+        sprintf(dst + 2 * i, "%02x", src[n - 1 - i]);
+    }
+    dst[2 * n] = '\0';
+}
+
+static void record_job_view(GlobalState *GLOBAL_STATE, const mining_notify *notification,
+                            const uint8_t merkle_root[32], const bm_job *job, const char *extranonce_2_str)
+{
+    uint8_t prev[32];
+    if (!notification->prev_block_hash || !hex2bin(notification->prev_block_hash, prev, 32)) return;
+    reverse_endianness_per_word(prev);
+
+    char prev_hex[65];
+    hex_reversed(prev, 32, prev_hex);
+    if (strcmp(prev_hex, GLOBAL_STATE->job_view.prev_hash) != 0) {
+        memcpy(GLOBAL_STATE->job_view.prev_hash, prev_hex, sizeof(prev_hex));
+        GLOBAL_STATE->job_view.base_hashes = SYSTEM_noinit_get_total_hashes();
+        GLOBAL_STATE->job_view.jobs_in_block = 0;
+        GLOBAL_STATE->job_view.blocks_worked++;
+    }
+    GLOBAL_STATE->job_view.jobs_in_block++;
+    GLOBAL_STATE->job_view.version = job->version;
+    GLOBAL_STATE->job_view.ntime = job->ntime;
+    GLOBAL_STATE->job_view.nbits = job->target;
+    hex_reversed(merkle_root, 32, GLOBAL_STATE->job_view.merkle_root);
+    snprintf(GLOBAL_STATE->job_view.job_id, sizeof(GLOBAL_STATE->job_view.job_id), "%s", notification->job_id);
+    snprintf(GLOBAL_STATE->job_view.extranonce2, sizeof(GLOBAL_STATE->job_view.extranonce2), "%s", extranonce_2_str);
+}
+
 static void generate_work(GlobalState *GLOBAL_STATE, mining_notify *notification, uint64_t extranonce_2, double difficulty)
 {
-    if (GLOBAL_STATE->extranonce_2_len > MAX_EXTRANONCE2_LEN) {
-        ESP_LOGE(TAG, "extranonce_2_len %d exceeds maximum %d, skipping job", GLOBAL_STATE->extranonce_2_len, MAX_EXTRANONCE2_LEN);
+    if (GLOBAL_STATE->extranonce_2_len > MAX_EXTRANONCE2_LEN) {        ESP_LOGE(TAG, "extranonce_2_len %d exceeds maximum %d, skipping job", GLOBAL_STATE->extranonce_2_len, MAX_EXTRANONCE2_LEN);
         return;
     }
     char extranonce_2_str[MAX_EXTRANONCE2_STR];
@@ -320,6 +351,7 @@ static void generate_work(GlobalState *GLOBAL_STATE, mining_notify *notification
         return;
     }
 
+    record_job_view(GLOBAL_STATE, notification, merkle_root, next_job, extranonce_2_str);
     send_work_timed(GLOBAL_STATE, next_job);
 }
 
