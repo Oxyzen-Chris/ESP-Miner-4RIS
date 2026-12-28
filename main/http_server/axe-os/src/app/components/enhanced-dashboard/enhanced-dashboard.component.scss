@@ -66,3 +66,28 @@
 
 .mono { font-family: monospace; font-size: .78rem; }
 .eq { font-family: monospace; text-align: center; margin: .5rem 0; color: var(--primary-color, #f97316); }
+
+/* v3.1.21: health, pool timeline, quick status strip */
+.ok-text { color: #22c55e !important; }
+.health-row { display: flex; align-items: center; gap: 1rem; margin: .2rem 0 .6rem; }
+.health-score { font-size: 2.2rem; font-weight: 700; line-height: 1; small { font-size: .8rem; font-weight: 400; color: var(--color-text-secondary); }
+  &.ok { color: #22c55e; } &.warn { color: #eab308; } &.bad { color: #ef4444; } }
+.health-bar { flex: 1; margin-top: 0; &.ok span { background: #22c55e; } &.warn span { background: #eab308; } &.bad span { background: #ef4444; } }
+.alert { font-size: .8rem; padding: .25rem 0; display: flex; gap: .4rem; align-items: center;
+  &.bad { color: #ef4444; } &.warn { color: #eab308; } }
+.timeline { max-height: 220px; overflow-y: auto; }
+.tl-item { display: grid; grid-template-columns: .7rem auto 1fr; gap: .5rem; align-items: center; font-size: .8rem; padding: .25rem 0; border-bottom: 1px solid rgba(255,255,255,.04);
+  .tl-dot { width: .55rem; height: .55rem; border-radius: 50%; background: #888; }
+  .tl-time { color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+  &.ok .tl-dot { background: #22c55e; } &.warn .tl-dot { background: #eab308; } &.bad .tl-dot { background: #ef4444; } }
+.quick-strip { display: none; }
+@media (max-width: 600px) {
+  .quick-strip { display: flex; position: sticky; top: 0; z-index: 5; align-items: center; justify-content: space-between; gap: .5rem;
+    background: var(--color-bg-card); border: 1px solid var(--color-border-content); border-radius: 10px; padding: .5rem .8rem; font-size: .85rem;
+    .ok { color: #22c55e; } .warn { color: #eab308; } .bad { color: #ef4444; } }
+  .card { padding: .8rem; }
+  .value { font-size: 1.5rem; }
+  .chart-box { height: 240px; &.small { height: 200px; } }
+  .grid-detail { grid-template-columns: 1fr; }
+  .pool-stats { flex-wrap: wrap; }
+}

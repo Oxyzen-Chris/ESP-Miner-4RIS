@@ -43,6 +43,7 @@ static const char * TAG = "autotune";
 #define AT_ERR_OK_PCT       1.8f    // below: stable, may climb
 #define AT_ERR_HI_PCT       3.0f    // above: unstable
 #define AT_RATIO_MIN        0.92f   // measured / expected hashrate
+#define AT_COMM_MAX         5       // v3.1.21: UART errors tolerated per window before it counts as unstable
 
 #define AT_SETTLE_US        (45LL * 1000000)
 #define AT_WINDOW_US        (180LL * 1000000)
@@ -276,6 +277,13 @@ static void start(GlobalState * g, int64_t now)
     ESP_LOGI(TAG, "Start from %.0f MHz / %u mV (ceiling %.0f MHz)", s.f, s.v, s.ceil_f);
 }
 
+static void set_action(GlobalState * g, autotune_reason_t reason, const char * action)
+{
+    PowerManagementModule * pm = &g->POWER_MANAGEMENT_MODULE;
+    strlcpy(pm->autotune_action, action, sizeof(pm->autotune_action));
+    pm->autotune_reason_code = (uint8_t) reason;
+}
+
 static void backoff(GlobalState * g, int64_t now, const char * why)
 {
     float failed = s.f;
@@ -321,19 +329,30 @@ static void evaluate(GlobalState * g, int64_t now)
         pm->weak_domain = (int8_t) weak;
     }
     bool thermal_rising = pm->temp_trend_c_min > AT_TREND_BLOCK && pm->temp_pred10_c > AT_SOFT_TEMP_C;
-    bool unstable = err > AT_ERR_HI_PCT || ratio < AT_RATIO_MIN || comm > 0 || (s.dom_n >= 30 && balance < AT_DOMAIN_MIN);
+    // v3.1.21: voltage-related instability (errors, ratio, domains) is handled with voltage;
+    // isolated UART errors are a link issue: a few are tolerated, more trigger a frequency back-off only.
+    bool volt_unstable = err > AT_ERR_HI_PCT || ratio < AT_RATIO_MIN || (s.dom_n >= 30 && balance < AT_DOMAIN_MIN);
+    bool comm_unstable = comm > AT_COMM_MAX;
+    bool unstable = volt_unstable || comm_unstable;
     bool soft_block = s.temp_max > AT_SOFT_TEMP_C || s.vr_max > AT_SOFT_VR_TEMP_C || power > AT_SOFT_POWER_W || jth > jth_max || thermal_rising;
     bool v_room = s.v_raises < AT_MAX_V_RAISES && s.v + AT_STEP_MV <= (s.base_v > AT_V_MAX_MV ? s.base_v : AT_V_MAX_MV);
 
     const float win_f = s.f;
     const bool was_desc = s.descending;
-    vmap_update(s.f, s.v, !unstable && err <= AT_DESC_ERR_PCT, unstable || err > AT_ERR_OK_PCT);
+    vmap_update(s.f, s.v, !unstable && err <= AT_DESC_ERR_PCT, volt_unstable || err > AT_ERR_OK_PCT);
     const uint16_t win_v = s.v;
-    if (was_desc && s.v < s.desc_start_v && (unstable || err > AT_DESC_ERR_PCT)) vfail_set(win_f, win_v);
+    if (was_desc && s.v < s.desc_start_v && (volt_unstable || err > AT_DESC_ERR_PCT)) vfail_set(win_f, win_v);
     bool do_backoff = false;
     bool force_settle = false;
     const char * action;
-    if (unstable) {
+    autotune_reason_t reason = AT_REASON_STABLE;
+    if (!volt_unstable && comm_unstable) {
+        end_descent(now);
+        do_backoff = true;
+        reason = AT_REASON_COMM;
+        action = "UART errors -> back-off";
+    } else if (unstable) {
+        reason = AT_REASON_UNSTABLE;
         end_descent(now);
         if (v_room && power < AT_SOFT_POWER_W && s.temp_max < AT_SOFT_TEMP_C) {
             s.v += AT_STEP_MV;
@@ -353,6 +372,7 @@ static void evaluate(GlobalState * g, int64_t now)
             ESP_LOGI(TAG, "Periodic voltage re-tune started at %.0f MHz / %u mV", s.f, s.v);
         }
         if (s.descending) {
+            reason = AT_REASON_DESCENT;
             if (err <= AT_DESC_ERR_PCT && s.v >= AT_V_MIN_MV + AT_STEP_MV && s.v - AT_STEP_MV > vfail_get(s.f)) {
                 s.v -= AT_STEP_MV;
                 force_settle = true;
@@ -369,6 +389,7 @@ static void evaluate(GlobalState * g, int64_t now)
                 }
             }
         } else if (err > AT_ERR_OK_PCT) {
+            reason = AT_REASON_MARGINAL;
             if (!soft_block && v_room) {
                 s.v += AT_STEP_MV;
                 s.v_raises++;
@@ -393,11 +414,12 @@ static void evaluate(GlobalState * g, int64_t now)
              win_f, win_v, err, ratio, power, jth, s.temp_max, s.vr_max, (unsigned) comm, balance, weak,
              pm->temp_trend_c_min, pm->temp_pred10_c, action);
 
+    set_action(g, reason, action);
     vmap_save();
     vfail_save();
 
     if (do_backoff) {
-        backoff(g, now, "errors/ratio/comm");
+        backoff(g, now, reason == AT_REASON_COMM ? "UART errors" : "errors/ratio/domains");
         return;
     }
     if (!unstable && !force_settle && s.f == s.lkg_f && s.v == s.lkg_v) {
@@ -507,12 +529,14 @@ bool autotune_update(GlobalState * g, bool mining_active, uint16_t * voltage_mv,
 
     if (s.state != AUTOTUNE_FAULT && hard) {
         ESP_LOGW(TAG, "Hard limit: ASIC %.1fC VR %.1fC %.1fW", temp, pm->vr_temp, pm->power);
+        set_action(g, AT_REASON_HARD_LIMIT, "hard limit -> back-off");
         backoff(g, now, "hard limit");
     } else if (predicted_hot) {
         ESP_LOGW(TAG, "Thermal model: ASIC %.1fC rising %.2fC/min, predicted %.1fC in 10 min with fan at %.0f%%",
                  temp, pm->temp_trend_c_min, pm->temp_pred10_c, pm->fan_perc);
         s.t_thermal_backoff_us = now;
         pm->thermal_backoffs++;
+        set_action(g, AT_REASON_THERMAL, "thermal prediction -> back-off");
         backoff(g, now, "thermal prediction");
     } else if (s.state == AUTOTUNE_SETTLING) {
         if (now - s.t_state_us >= AT_SETTLE_US) set_state(g, AUTOTUNE_MEASURING, now);

@@ -9,7 +9,7 @@ import { LoadingService } from 'src/app/services/loading.service';
 import { DateAgoPipe } from 'src/app/pipes/date-ago.pipe';
 import { ByteSuffixPipe } from 'src/app/pipes/byte-suffix.pipe';
 import { SystemInfo as ISystemInfo, SystemAsic as ISystemASIC, GenericResponse, } from 'src/app/generated/models';
-import { formatNumber } from '@angular/common';
+import { I18nService } from 'src/app/i18n/i18n.service';
 
 type TableRow = {
   label: string;
@@ -49,12 +49,14 @@ export class SystemComponent implements OnInit, OnDestroy {
   }
 
   private destroy$ = new Subject<void>();
+  private destroyed = false;
 
   constructor(
     private systemService: SystemApiService,
     private liveDataService: LiveDataService,
     private loadingService: LoadingService,
     private toastr: ToastrService,
+    private i18n: I18nService,
   ) {
     this.isConnected$ = this.liveDataService.connected$;
     
@@ -88,6 +90,7 @@ export class SystemComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.destroyed = true;
     this.destroy$.next();
     this.destroy$.complete();
   }
@@ -120,7 +123,7 @@ export class SystemComponent implements OnInit, OnDestroy {
       { label: 'Uptime', value: DateAgoPipe.transform(data.info.uptimeSeconds) },
       { label: 'Total Uptime', value: DateAgoPipe.transform(data.info.totalUptimeSeconds || 0) },
       { label: 'Total Log2 Work', value: (data.info.totalLog2Work || 0).toFixed(6) },
-      { label: 'Total Hashes', value: formatNumber(data.info.totalHashes || 0, 'en-us')},
+      { label: 'Total Hashes', value: new Intl.NumberFormat(this.i18n.locale, { maximumFractionDigits: 0 }).format(data.info.totalHashes || 0)},
       { label: 'Reset Reason', value: data.info.resetReason, class: 'pb-6' },
       { label: 'Wi-Fi SSID', value: data.info.ssid, isSensitiveData: true },
       { label: 'Wi-Fi Status', value: data.info.wifiStatus },
@@ -180,7 +183,8 @@ export class SystemComponent implements OnInit, OnDestroy {
       ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1);
     };
     draw();
-    document.fonts?.load('700 24px UnifrakturCook').then(draw).catch(() => undefined);
+    // The web font may finish loading after the component is gone: redraw only if the canvas is still alive
+    document.fonts?.load('700 24px UnifrakturCook').then(() => { if (!this.destroyed && canvas.isConnected) draw(); }).catch(() => undefined);
   }
 
   saveLcd(show: boolean): void {

@@ -437,6 +437,35 @@ void SYSTEM_clean_jobs_queue(GlobalState * GLOBAL_STATE)
     hashrate_monitor_reset_measurements(GLOBAL_STATE);
 }
 
+static portMUX_TYPE pool_events_mux = portMUX_INITIALIZER_UNLOCKED;
+portMUX_TYPE identify_mux = portMUX_INITIALIZER_UNLOCKED;
+
+void SYSTEM_record_pool_event(GlobalState * GLOBAL_STATE, int type)
+{
+    SystemModule * m = &GLOBAL_STATE->SYSTEM_MODULE;
+    uint32_t now_s = (uint32_t) ((esp_timer_get_time() - m->start_time_us) / 1000000);
+    taskENTER_CRITICAL(&pool_events_mux);
+    m->pool_events[m->pool_events_head].uptime_s = now_s;
+    m->pool_events[m->pool_events_head].type = (uint8_t) type;
+    m->pool_events_head = (m->pool_events_head + 1) % POOL_EVENTS_MAX;
+    if (m->pool_events_count < POOL_EVENTS_MAX) m->pool_events_count++;
+    taskEXIT_CRITICAL(&pool_events_mux);
+}
+
+void SYSTEM_copy_pool_events(GlobalState * GLOBAL_STATE, uint32_t * uptime_s, uint8_t * type, int * count)
+{
+    SystemModule * m = &GLOBAL_STATE->SYSTEM_MODULE;
+    taskENTER_CRITICAL(&pool_events_mux);
+    int n = m->pool_events_count;
+    for (int k = 0; k < n; k++) {
+        int idx = (m->pool_events_head - n + k + POOL_EVENTS_MAX) % POOL_EVENTS_MAX;
+        uptime_s[k] = m->pool_events[idx].uptime_s;
+        type[k] = m->pool_events[idx].type;
+    }
+    taskEXIT_CRITICAL(&pool_events_mux);
+    *count = n;
+}
+
 void SYSTEM_notify_accepted_share(GlobalState * GLOBAL_STATE)
 {
     SystemModule * module = &GLOBAL_STATE->SYSTEM_MODULE;

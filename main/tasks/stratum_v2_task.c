@@ -803,6 +803,7 @@ void stratum_v2_task(void *pvParameters)
         snprintf(GLOBAL_STATE->SYSTEM_MODULE.pool_connection_info,
                  sizeof(GLOBAL_STATE->SYSTEM_MODULE.pool_connection_info), "%s", ip_protocol);
         GLOBAL_STATE->SYSTEM_MODULE.pool_connected_us = esp_timer_get_time();
+        SYSTEM_record_pool_event(GLOBAL_STATE, GLOBAL_STATE->SYSTEM_MODULE.is_using_fallback ? POOL_EVT_CONNECT_FALLBACK : POOL_EVT_CONNECT_PRIMARY);
 
         ESP_LOGI(TAG, "Encrypted channel established (ChaCha20-Poly1305) (free heap: %lu)",
                  (unsigned long)esp_get_free_heap_size());

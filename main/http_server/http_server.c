@@ -32,6 +32,7 @@
 #include "system.h"
 #include "connect.h"
 #include "statistics_task.h"
+#include "history_store.h"
 #include "theme_api.h"
 #include "axe-os/api/system/asic_settings.h"
 #include "display.h"
@@ -1146,15 +1147,24 @@ static esp_err_t POST_identify(httpd_req_t * req)
         return ESP_OK;
     }
 
+    bool stopped = false;
+    taskENTER_CRITICAL(&identify_mux);
     if (scroll_mode) {
         GLOBAL_STATE->SYSTEM_MODULE.lcd_scroll_request = true;
-        cJSON_AddStringToObject(root, "message", "The device scrolls the configured text on its LCD.");
     } else if (GLOBAL_STATE->SYSTEM_MODULE.identify_mode_time_ms > 0) {
         GLOBAL_STATE->SYSTEM_MODULE.identify_mode_time_ms = 0;
-        cJSON_AddStringToObject(root, "message", "The device no longer shows its LCD text.");
+        stopped = true;
     } else {
         GLOBAL_STATE->SYSTEM_MODULE.identify_mode_time_ms = 30000;
-         cJSON_AddStringToObject(root, "message", "The device shows its LCD text for 30 seconds.");
+    }
+    taskEXIT_CRITICAL(&identify_mux);
+
+    if (scroll_mode) {
+        cJSON_AddStringToObject(root, "message", "The device scrolls the configured text on its LCD.");
+    } else if (stopped) {
+        cJSON_AddStringToObject(root, "message", "The device no longer shows its LCD text.");
+    } else {
+        cJSON_AddStringToObject(root, "message", "The device shows its LCD text for 30 seconds.");
     }
 
     esp_err_t res = HTTP_send_json(req, root, &api_common_prebuffer_len);
@@ -1568,6 +1578,27 @@ static esp_err_t POST_system_boot(httpd_req_t *req)
     return send_res;
 }
 
+static esp_err_t GET_system_history(httpd_req_t * req)
+{
+    if (is_network_allowed(req) != ESP_OK) {
+        return httpd_resp_send_err(req, HTTPD_401_UNAUTHORIZED, "Unauthorized");
+    }
+    if (set_cors_headers(req) != ESP_OK) {
+        httpd_resp_send_500(req);
+        return ESP_OK;
+    }
+    history_range_t range = HISTORY_RANGE_24H;
+    char query[32];
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+        char value[8];
+        if (httpd_query_key_value(query, "range", value, sizeof(value)) == ESP_OK && strcmp(value, "7d") == 0) {
+            range = HISTORY_RANGE_7D;
+        }
+    }
+    httpd_resp_set_type(req, "application/json");
+    return history_store_send_json(req, range);
+}
+
 static esp_err_t GET_system_statistics(httpd_req_t * req)
 {
     if (is_network_allowed(req) != ESP_OK) {
@@ -1908,6 +1939,14 @@ esp_err_t http_404_error_handler(httpd_req_t * req, httpd_err_code_t err)
     return ESP_OK;
 }
 
+static void register_uri(httpd_handle_t server, const httpd_uri_t * uri)
+{
+    esp_err_t err = httpd_register_uri_handler(server, uri);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to register %s (method %d): %s", uri->uri, uri->method, esp_err_to_name(err));
+    }
+}
+
 esp_err_t start_rest_server(GlobalState * global_state)
 {
     GLOBAL_STATE = global_state;
@@ -1924,7 +1963,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
     config.uri_match_fn = httpd_uri_match_wildcard;
     config.stack_size = 8192;
     config.max_open_sockets = 20;
-    config.max_uri_handlers = 28;
+    config.max_uri_handlers = 32;
     config.close_fn = websocket_close_fn;
     config.lru_purge_enable = true;
     config.keep_alive_enable = true;
@@ -1941,7 +1980,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = handle_options_request, 
         .user_ctx = NULL
     };
-    httpd_register_uri_handler(server, &api_options_uri);
+    register_uri(server, &api_options_uri);
 
     httpd_uri_t recovery_explicit_get_uri = {
         .uri = "/recovery", 
@@ -1949,7 +1988,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = rest_recovery_handler, 
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &recovery_explicit_get_uri);
+    register_uri(server, &recovery_explicit_get_uri);
     
     // Register theme API endpoints
     ESP_ERROR_CHECK(register_theme_api_endpoints(server, rest_context));
@@ -1961,7 +2000,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = GET_system_info, 
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_info_get_uri);
+    register_uri(server, &system_info_get_uri);
 
     httpd_uri_t metrics_get_uri = {
         .uri = "/metrics",
@@ -1969,7 +2008,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = GET_metrics,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &metrics_get_uri);
+    register_uri(server, &metrics_get_uri);
 
     /* URI handler for setting boot partition */
     httpd_uri_t system_boot_post_uri = {
@@ -1978,7 +2017,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = POST_system_boot, 
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_boot_post_uri);
+    register_uri(server, &system_boot_post_uri);
 
     /* URI handler for fetching system asic values */
     httpd_uri_t system_asic_get_uri = {
@@ -1987,7 +2026,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = GET_system_asic, 
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_asic_get_uri);
+    register_uri(server, &system_asic_get_uri);
 
     /* URI handler for fetching system statistic values */
     httpd_uri_t system_statistics_get_uri = {
@@ -1996,7 +2035,15 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = GET_system_statistics, 
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_statistics_get_uri);
+    register_uri(server, &system_statistics_get_uri);
+
+    httpd_uri_t system_history_get_uri = {
+        .uri = "/api/system/history",
+        .method = HTTP_GET,
+        .handler = GET_system_history,
+        .user_ctx = rest_context
+    };
+    register_uri(server, &system_history_get_uri);
 
     httpd_uri_t scoreboard_get_uri = {
         .uri = "/api/system/scoreboard",
@@ -2004,7 +2051,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = GET_scoreboard,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &scoreboard_get_uri);
+    register_uri(server, &scoreboard_get_uri);
 
     /* URI handler for WiFi scan */
     httpd_uri_t wifi_scan_get_uri = {
@@ -2013,7 +2060,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = GET_wifi_scan,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &wifi_scan_get_uri);
+    register_uri(server, &wifi_scan_get_uri);
 
     /* URI handler for fetching system logs */
     httpd_uri_t system_logs_get_uri = {
@@ -2022,21 +2069,21 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = GET_system_logs,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_logs_get_uri);
+    register_uri(server, &system_logs_get_uri);
 
     httpd_uri_t system_identify_uri = {
         .uri = "/api/system/identify", .method = HTTP_POST, 
         .handler = POST_identify, 
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_identify_uri);
+    register_uri(server, &system_identify_uri);
 
     httpd_uri_t system_restart_uri = {
         .uri = "/api/system/restart", .method = HTTP_POST, 
         .handler = POST_restart, 
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_restart_uri);
+    register_uri(server, &system_restart_uri);
 
     httpd_uri_t system_mining_pause_uri = {
         .uri = "/api/system/pause",
@@ -2044,7 +2091,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = POST_mining_pause,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_mining_pause_uri);
+    register_uri(server, &system_mining_pause_uri);
 
     httpd_uri_t system_mining_resume_uri = {
         .uri = "/api/system/resume",
@@ -2052,7 +2099,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = POST_mining_resume,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_mining_resume_uri);
+    register_uri(server, &system_mining_resume_uri);
 
     httpd_uri_t system_dismiss_block_found_uri = {
         .uri = "/api/system/blockFound/dismiss",
@@ -2060,7 +2107,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = POST_dismiss_block_found, 
         .user_ctx = NULL
     };
-    httpd_register_uri_handler(server, &system_dismiss_block_found_uri);
+    register_uri(server, &system_dismiss_block_found_uri);
 
     httpd_uri_t update_system_settings_uri = {
         .uri = "/api/system", 
@@ -2068,7 +2115,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = PATCH_update_settings, 
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &update_system_settings_uri);
+    register_uri(server, &update_system_settings_uri);
 
     httpd_uri_t system_pool_put_uri = {
         .uri = "/api/system/pools/*",
@@ -2076,7 +2123,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = PUT_system_pool,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_pool_put_uri);
+    register_uri(server, &system_pool_put_uri);
 
     httpd_uri_t system_pool_delete_uri = {
         .uri = "/api/system/pools/*",
@@ -2084,7 +2131,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = DELETE_system_pool,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &system_pool_delete_uri);
+    register_uri(server, &system_pool_delete_uri);
 
     httpd_uri_t update_post_ota_firmware = {
         .uri = "/api/system/OTA", 
@@ -2092,7 +2139,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = POST_OTA_update, 
         .user_ctx = NULL
     };
-    httpd_register_uri_handler(server, &update_post_ota_firmware);
+    register_uri(server, &update_post_ota_firmware);
 
     httpd_uri_t update_post_ota_www = {
         .uri = "/api/system/OTAWWW", 
@@ -2100,7 +2147,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = POST_WWW_update, 
         .user_ctx = NULL
     };
-    httpd_register_uri_handler(server, &update_post_ota_www);
+    register_uri(server, &update_post_ota_www);
 
     httpd_uri_t ws = {
         .uri = "/api/ws", 
@@ -2111,7 +2158,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .ws_pre_handshake_cb = websocket_pre_handshake,
         .ws_post_handshake_cb = websocket_post_handshake
     };
-    httpd_register_uri_handler(server, &ws);
+    register_uri(server, &ws);
 
     httpd_uri_t ws_live = {
         .uri = "/api/ws/live", 
@@ -2122,7 +2169,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .ws_pre_handshake_cb = websocket_pre_handshake,
         .ws_post_handshake_cb = websocket_post_handshake
     };
-    httpd_register_uri_handler(server, &ws_live);
+    register_uri(server, &ws_live);
 
     httpd_uri_t api_common_uri = {
         .uri = "/api/*",
@@ -2130,7 +2177,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = rest_api_common_handler,
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &api_common_uri);
+    register_uri(server, &api_common_uri);
     /* URI handler for getting web server files */
     bool use_custom = nvs_config_get_bool(NVS_CONFIG_USE_CUSTOM_WWW) && GLOBAL_STATE->filesystem_is_available;
     httpd_uri_t common_get_uri = {
@@ -2139,7 +2186,7 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .handler = use_custom ? rest_common_get_handler_spiffs : rest_common_get_handler_embedded, 
         .user_ctx = rest_context
     };
-    httpd_register_uri_handler(server, &common_get_uri);
+    register_uri(server, &common_get_uri);
 
     httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, http_404_error_handler);
 

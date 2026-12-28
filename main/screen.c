@@ -753,18 +753,25 @@ static void screen_update_cb(lv_timer_t * timer)
     uint32_t inactive_time = lv_display_get_inactive_time(NULL);
     screen_t current_screen = get_current_screen();
 
-    if (module->lcd_scroll_request) {
-        module->lcd_scroll_request = false;
+    taskENTER_CRITICAL(&identify_mux);
+    bool scroll_req = module->lcd_scroll_request;
+    module->lcd_scroll_request = false;
+    taskEXIT_CRITICAL(&identify_mux);
+    if (scroll_req) {
         uint32_t duration = lcd_start_scroll();
         if (duration > 0) {
             lcd_scrolling = true;
+            taskENTER_CRITICAL(&identify_mux);
             module->identify_mode_time_ms = duration + 2 * SCREEN_UPDATE_MS;
+            taskEXIT_CRITICAL(&identify_mux);
         }
     }
+    taskENTER_CRITICAL(&identify_mux);
     if (module->identify_mode_time_ms > 0) {
         module->identify_mode_time_ms -= SCREEN_UPDATE_MS;
     }
     bool is_identify_mode = module->identify_mode_time_ms > 0;
+    taskEXIT_CRITICAL(&identify_mux);
     if (!is_identify_mode) {
         lcd_scrolling = false;
     }
@@ -1013,8 +1020,12 @@ static void screen_update_cb(lv_timer_t * timer)
 
 void screen_button_press() 
 {
-    if (GLOBAL_STATE->SYSTEM_MODULE.identify_mode_time_ms > 0) {
-        GLOBAL_STATE->SYSTEM_MODULE.identify_mode_time_ms = 0;
+    taskENTER_CRITICAL(&identify_mux);
+    bool was_identify = GLOBAL_STATE->SYSTEM_MODULE.identify_mode_time_ms > 0;
+    GLOBAL_STATE->SYSTEM_MODULE.identify_mode_time_ms = 0;
+    taskEXIT_CRITICAL(&identify_mux);
+    if (was_identify) {
+        // identify text dismissed
     } else if (use_stats_background()) {
         screen_show(SCR_STATS);
         lv_display_trigger_activity(NULL);

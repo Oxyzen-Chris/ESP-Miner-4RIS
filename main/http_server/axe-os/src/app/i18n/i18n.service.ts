@@ -13,6 +13,7 @@ export const LANGUAGES: { code: Lang; short: string; name: string }[] = [
 ];
 
 const STORAGE_KEY = 'axeos.lang';
+const LOCALES: Record<Lang, string> = { fr: 'fr-FR', en: 'en-GB', us: 'en-US', es: 'es-ES', pt: 'pt-PT' };
 const COLUMN: Record<string, number> = { fr: 0, es: 1, pt: 2 };
 const UNITS: Record<string, Record<string, [string, string]>> = {
   fr: { year: ['an', 'ans'], month: ['mois', 'mois'], week: ['semaine', 'semaines'], day: ['jour', 'jours'], hour: ['heure', 'heures'], minute: ['minute', 'minutes'], second: ['seconde', 'secondes'] },
@@ -37,6 +38,11 @@ export class I18nService {
 
   get lang(): Lang {
     return this.subject.value;
+  }
+
+  /** BCP 47 locale of the selected language, for Intl number/date formatting. */
+  get locale(): string {
+    return LOCALES[this.lang];
   }
 
   start() {

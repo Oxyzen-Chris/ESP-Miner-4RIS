@@ -17,6 +17,31 @@ servers:
 
 components:
   schemas:
+    SystemHistory:
+      type: object
+      required:
+        - range
+        - step
+        - now
+        - fields
+        - data
+      properties:
+        range:
+          type: string
+        step:
+          type: number
+        now:
+          type: number
+        fields:
+          type: array
+          items:
+            type: string
+        data:
+          type: array
+          items:
+            type: array
+            items:
+              type: number
     GenericResponse:
       type: object
       required:
@@ -469,6 +494,28 @@ components:
         thermalBackoffs:
           type: number
           description: Number of back-offs triggered by the thermal prediction
+        autotuneAction:
+          type: string
+          description: Last autotune decision
+        autotuneReasonCode:
+          type: number
+          description: Reason of the last autotune decision (0 none, 1 stable, 2 marginal, 3 unstable, 4 UART errors, 5 hard limit, 6 thermal prediction, 7 undervolt search)
+        duplicateSharesAvoided:
+          type: number
+          description: Duplicate ASIC results filtered before submission
+        poolEvents:
+          type: array
+          description: Pool connection timeline (uptime seconds, event type 1 connect primary, 2 connect fallback, 3 switch to fallback, 4 switch to primary, 5 paused, 6 resumed, 7 fallback failed)
+          items:
+            type: object
+            required:
+              - t
+              - e
+            properties:
+              t:
+                type: number
+              e:
+                type: number
         autotuneVmap:
           type: string
           description: Voltage memory, comma separated "MHz:mV" validated points
@@ -1262,6 +1309,30 @@ paths:
           description: Unauthorized - Client not in allowed network range
         '500':
           description: Internal server error
+
+  /api/system/history:
+    get:
+      summary: Get long-term history
+      description: Averaged history kept in RAM (24h at 1 min, 7d at 10 min). Each data row follows the fields order.
+      operationId: getSystemHistory
+      parameters:
+        - in: query
+          name: range
+          required: false
+          schema:
+            type: string
+            enum: [24h, 7d]
+      tags:
+        - system
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemHistory'
+        '401':
+          description: Unauthorized - Client not in allowed network range
 
   /api/system/scoreboard:
     get:

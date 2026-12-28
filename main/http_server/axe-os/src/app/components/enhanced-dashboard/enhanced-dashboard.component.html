@@ -1,5 +1,14 @@
 @if (info; as i) {
 <div class="ed">
+  <!-- Quick status strip (mostly useful on mobile) -->
+  <div class="quick-strip">
+    <span class="qs-health" [ngClass]="healthClass"><i class="pi pi-heart-fill"></i> <b data-no-i18n>{{ healthScore }}</b></span>
+    <span data-no-i18n><i class="pi pi-bolt"></i> {{ i.hashRate | number:'1.0-0' }} GH/s</span>
+    <span data-no-i18n [ngClass]="tempClass(i.temp)"><i class="pi pi-sun"></i> {{ i.temp | number:'1.0-0' }}°C</span>
+    <span data-no-i18n><i class="pi pi-gauge"></i> {{ jth | number:'1.1-1' }} J/TH</span>
+    <span class="status-dot" [class.up]="(i.poolConnectedSeconds ?? 0) > 0 || i.responseTime > 0"></span>
+  </div>
+
   <!-- KPI -->
   <div class="grid-kpi">
     <div class="card">
@@ -12,6 +21,7 @@
       <div class="label"><i class="pi pi-check-circle"></i> Shares</div>
       <div class="value">{{ i.sharesAccepted | number }} <small class="bad-text">/ {{ i.sharesRejected | number }} rej.</small></div>
       <div class="sub">Rejected {{ rejectedPct | number:'1.2-2' }}% · Pool diff {{ diff(i.poolDifficulty) }}</div>
+      <div class="sub"><span>Duplicates blocked</span><b class="bad-text" style="margin-left:.3rem" data-no-i18n>{{ i.duplicateSharesAvoided ?? 0 }}</b></div>
     </div>
     <div class="card">
       <div class="label"><i class="pi pi-gauge"></i> Efficiency</div>
@@ -30,10 +40,16 @@
     <div class="card-head">
       <div class="label">PERFORMANCE OVER TIME</div>
       <div class="tools">
-        @for (h of [1, 2, 3]; track h) {
-          <button class="btn" [class.active]="rangeHours === h" (click)="setRange(h)">{{ h }}H</button>
+        @for (r of ranges; track r.h) {
+          <button class="btn" [class.active]="rangeHours === r.h" (click)="setRange(r.h)" data-no-i18n>{{ r.label }}</button>
         }
-        <span class="auto"><span class="dot"></span> Auto-refresh 10s</span>
+        @if (longLoading) {
+          <span class="auto"><i class="pi pi-spin pi-spinner"></i></span>
+        } @else if (rangeHours > 3) {
+          <span class="auto"><span class="dot"></span> <span>Device history (averaged)</span></span>
+        } @else {
+          <span class="auto"><span class="dot"></span> Auto-refresh 10s</span>
+        }
         <button class="btn" (click)="toggleChart()">{{ chartVisible ? 'Hide' : 'Show' }}</button>
       </div>
     </div>
@@ -44,6 +60,37 @@
 
   <!-- Detail cards -->
   <div class="grid-detail">
+    <div class="card">
+      <div class="card-head">
+        <div class="label"><i class="pi pi-heart"></i> Health</div>
+        <button class="btn" (click)="exportDiagnostics()" appTooltip="Download a JSON report without personal data"><i class="pi pi-download"></i> <span>Diagnostic</span></button>
+      </div>
+      <div class="health-row">
+        <div class="health-score" [ngClass]="healthClass" data-no-i18n>{{ healthScore }}<small>/100</small></div>
+        <div class="bar health-bar" [ngClass]="healthClass"><span [style.width.%]="healthScore"></span></div>
+      </div>
+      @for (a of healthAlerts; track a.msg) {
+        <div class="alert" [ngClass]="a.level"><i class="pi" [ngClass]="a.level === 'bad' ? 'pi-times-circle' : 'pi-exclamation-triangle'"></i> <span>{{ a.msg }}</span></div>
+      } @empty {
+        <div class="sub ok-text"><i class="pi pi-check-circle"></i> <span>Everything looks good</span></div>
+      }
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-history"></i> Pool events</div>
+      <div class="timeline">
+        @for (e of poolEvents; track $index) {
+          <div class="tl-item" [ngClass]="e.level">
+            <span class="tl-dot"></span>
+            <span class="tl-time" data-no-i18n>{{ clock(e.time) }}</span>
+            <span class="tl-label">{{ e.label }}</span>
+          </div>
+        } @empty {
+          <div class="sub">No pool event since the last restart</div>
+        }
+      </div>
+    </div>
+
     <div class="card pool-card">
       <div class="card-head">
         <div class="label">Pool</div>
@@ -123,6 +170,8 @@
     <div class="card">
       <div class="label"><i class="pi pi-sliders-h"></i> Autotune</div>
       <div class="kv"><span>State</span><b [class.bad-text]="autotuneLabel === 'Fault'">{{ autotuneLabel }}</b></div>
+      <div class="kv"><span>Last action</span><b data-no-i18n>{{ i.autotuneAction || '-' }}</b></div>
+      <div class="kv"><span>Reason</span><b>{{ autotuneReason }}</b></div>
       <div class="kv"><span>Target</span><b>{{ i.targetFrequency ?? i.frequency }} MHz → ceiling {{ i.autotuneMaxFreq ?? '-' }} MHz</b></div>
       <div class="kv"><span>Window errors</span><b>{{ (i.autotuneErrorPct ?? 0) | number:'1.2-2' }}%</b></div>
       <div class="kv"><span>Window J/TH</span><b>{{ (i.autotuneJth ?? 0) | number:'1.1-1' }}</b></div>
@@ -250,19 +299,21 @@
     <div class="card">
       <div class="label"><i class="pi pi-bars"></i> Misc · Hashes &amp; blocks</div>
       <div class="kv"><span>Total hashes</span><b [title]="(i.totalHashes ?? 0 | number:'1.0-0') + ' total hashes'" style="cursor:help">2<sup>{{ (i.totalLog2Work ?? 0) | number:'1.3-3' }}</sup></b></div>
-      <div class="kv"><span>Current block</span><b>{{ i.blockHeight ?? '-' }}</b></div>
+      <div class="kv"><span>Current block</span><b>{{ i.blockHeight || '-' }}</b></div>
       <div class="kv"><span>Blocks worked</span><b>{{ i.blocksWorked ?? 0 }}</b></div>
       <div class="kv"><span>Hashes on this block</span><b [title]="(i.blockHashes ?? 0 | number:'1.0-0') + ' hashes'" style="cursor:help">{{ blockHashesLabel }}</b></div>
       <div class="kv"><span>Jobs sent for this block</span><b>{{ i.blockJobs ?? 0 }}</b></div>
       <div class="kv"><span>Network difficulty</span><b>{{ i.networkDifficulty ? (i.networkDifficulty / 1e12 | number:'1.2-2') + ' T' : '-' }}</b></div>
       <div class="kv"><span>Shares accepted</span><b>{{ i.sharesAccepted }}</b></div>
-      <div class="kv"><span>Blocks found</span><b>{{ i.blockFound ?? 0 }}</b></div>
+      <div class="kv"><span>Blocks found</span><b>{{ i.blockFound || 0 }}</b></div>
       @if (i.jobPrevHash) {
         <div class="sub eq">SHA256(SHA256(header)) ≤ target</div>
         <div class="kv"><span>Version</span><b>0x{{ i.jobVersion }}</b></div>
         <div class="kv"><span>Previous block</span><b class="mono" [title]="i.jobPrevHash">…{{ i.jobPrevHash.slice(-12) }}</b></div>
-        <div class="kv"><span>Last mined block</span><b><a [href]="'https://mempool.space/block/' + i.jobPrevHash" target="_blank" rel="noopener">#{{ (i.blockHeight ?? 1) - 1 }} ↗ mempool.space</a></b></div>
-        <div class="sub">Open the explorer to see the miner and the reward address of the last block.</div>
+        @if (i.blockHeight > 1) {
+          <div class="kv"><span>Last mined block</span><b><a [href]="'https://mempool.space/block/' + i.jobPrevHash" target="_blank" rel="noopener" data-no-i18n>#{{ i.blockHeight - 1 }} ↗ mempool.space</a></b></div>
+          <div class="sub">Open the explorer to see the miner and the reward address of the last block.</div>
+        }
         <div class="kv"><span>Merkle root</span><b class="mono" [title]="i.jobMerkleRoot">{{ (i.jobMerkleRoot ?? '').slice(0, 12) }}…</b></div>
         <div class="kv"><span>Time</span><b>{{ ntimeLabel }}</b></div>
         <div class="kv"><span>nBits (target)</span><b>0x{{ i.jobNbits }}</b></div>

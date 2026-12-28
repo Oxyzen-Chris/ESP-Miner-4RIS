@@ -614,7 +614,12 @@ char *nvs_config_get_string_indexed(NvsConfigKey key, int index)
 void nvs_config_set_string(NvsConfigKey key, const char *value)
 {
     Settings *setting = nvs_config_get_settings(key);
-    if (!setting || setting->type != TYPE_STR || (setting->value[0].str && strcmp(setting->value[0].str, value) == 0)) return;
+    if (!setting || setting->type != TYPE_STR || !value) return;
+    // Compare under the cache mutex: the save task may free/replace the cached string concurrently
+    xSemaphoreTake(nvs_cache_mutex, portMAX_DELAY);
+    bool same = setting->value[0].str && strcmp(setting->value[0].str, value) == 0;
+    xSemaphoreGive(nvs_cache_mutex);
+    if (same) return;
 
     ConfigUpdate update = { .key = key, .type = TYPE_STR, .value.str = strdup(value) };
     if (!update.value.str) return;
@@ -626,7 +631,11 @@ void nvs_config_set_string_indexed(NvsConfigKey key, int index, const char *valu
     Settings *setting = nvs_config_get_settings(key);
     if (!setting || setting->type != TYPE_STR || setting->array_size < 1) return;
     if (index < 0 || index >= setting->array_size) return;
-    if (setting->value[index].str && strcmp(setting->value[index].str, value) == 0) return;
+    if (!value) return;
+    xSemaphoreTake(nvs_cache_mutex, portMAX_DELAY);
+    bool same = setting->value[index].str && strcmp(setting->value[index].str, value) == 0;
+    xSemaphoreGive(nvs_cache_mutex);
+    if (same) return;
 
     ConfigUpdate update = { .key = key, .type = TYPE_STR, .value.str = strdup(value), .index = index };
     if (!update.value.str) return;

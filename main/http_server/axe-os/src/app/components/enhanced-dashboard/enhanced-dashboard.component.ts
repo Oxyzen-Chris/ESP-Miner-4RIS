@@ -1,8 +1,10 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { ToastrService } from 'ngx-toastr';
 import { ModalComponent } from '../modal/modal.component';
-import { Subject, takeUntil } from 'rxjs';
-import { SystemInfo as ISystemInfo } from 'src/app/generated/models';
+import { Subject, forkJoin, of, takeUntil } from 'rxjs';
+import { catchError } from 'rxjs/operators';
+import { SystemInfo as ISystemInfo, SystemHistory } from 'src/app/generated/models';
+import { I18nService } from 'src/app/i18n/i18n.service';
 import { LiveDataService } from 'src/app/services/live-data.service';
 import { SystemApiService } from 'src/app/services/system.service';
 
@@ -20,6 +22,21 @@ interface Point {
 }
 
 interface VmapEntry { freq: number; mv: number; }
+export interface HealthAlert { level: 'bad' | 'warn'; msg: string; }
+interface PoolEventView { time: number; label: string; level: 'ok' | 'warn' | 'bad'; }
+
+const MAX_CHART_POINTS = 480;
+const LONG_REFRESH_MS = 60_000;
+const POOL_EVENT_LABELS: Record<number, [string, 'ok' | 'warn' | 'bad']> = {
+  1: ['Connected to the primary pool', 'ok'],
+  2: ['Connected to the fallback pool', 'warn'],
+  3: ['Switched to the fallback pool', 'warn'],
+  4: ['Switched back to the primary pool', 'ok'],
+  5: ['All pools unreachable: mining paused', 'bad'],
+  6: ['Pool reachable again: mining resumed', 'ok'],
+  7: ['Fallback pool failed, trying the primary', 'bad'],
+};
+const AUTOTUNE_REASONS = ['-', 'Stable', 'Marginal errors', 'Unstable (errors / hashrate)', 'UART link errors', 'Hard limit', 'Thermal prediction', 'Undervolt search'];
 
 const SAMPLE_MS = 10_000;
 const MAX_RANGE_H = 3;
@@ -41,6 +58,15 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
 
   public info: ISystemInfo | null = null;
   public rangeHours = 1;
+  public readonly ranges = [
+    { h: 1, label: '1H' }, { h: 2, label: '2H' }, { h: 3, label: '3H' }, { h: 24, label: '24H' }, { h: 168, label: '7D' },
+  ];
+  public longLoading = false;
+  public healthScore = 100;
+  public healthAlerts: HealthAlert[] = [];
+  public poolEvents: PoolEventView[] = [];
+  private longHistory: Point[] = [];
+  private lastLongLoad = 0;
   public chartVisible = true;
   public perfChart: any = { datasets: [] };
   public tuneChart: any = { datasets: [] };
@@ -55,7 +81,8 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
     private live: LiveDataService,
     private systemService: SystemApiService,
     private toastr: ToastrService,
-    private cdr: ChangeDetectorRef
+    private cdr: ChangeDetectorRef,
+    private i18n: I18nService
   ) {}
 
   public regChart: any = { datasets: [] };
@@ -72,7 +99,7 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
 
   get ntimeLabel(): string {
     const t = this.info?.jobNtime;
-    return t ? new Date(t * 1000).toLocaleString() : '-';
+    return t ? new Date(t * 1000).toLocaleString(this.i18n.locale) : '-';
   }
 
   get clkApplied(): number {
@@ -161,7 +188,10 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
       this.info = info;
       this.vmap = this.parseMap(info.autotuneVmap);
       this.vfail = this.parseMap(info.autotuneVfail);
+      this.updateHealth(info);
+      this.updatePoolEvents(info);
       this.sample(info);
+      if (this.rangeHours > MAX_RANGE_H && Date.now() - this.lastLongLoad > LONG_REFRESH_MS) this.loadLongHistory();
       this.cdr.markForCheck();
     });
   }
@@ -174,12 +204,145 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
 
   public setRange(hours: number) {
     this.rangeHours = hours;
+    if (hours > MAX_RANGE_H) {
+      this.longHistory = [];
+      this.loadLongHistory();
+    }
     this.rebuildCharts();
     this.cdr.markForCheck();
   }
 
   public toggleChart() {
     this.chartVisible = !this.chartVisible;
+    if (this.chartVisible) this.rebuildCharts();
+  }
+
+  // 24 h / 7 d come from the device (RAM history, averaged); they restart empty after a reboot
+  private loadLongHistory() {
+    this.lastLongLoad = Date.now();
+    this.longLoading = true;
+    const range = this.rangeHours > 24 ? '7d' : '24h';
+    this.systemService.getHistory(range).pipe(takeUntil(this.destroy$)).subscribe({
+      next: h => {
+        this.longHistory = this.parseHistory(h);
+        this.longLoading = false;
+        this.rebuildCharts();
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.longLoading = false;
+        this.cdr.markForCheck();
+      }
+    });
+  }
+
+  private parseHistory(h: SystemHistory): Point[] {
+    const f = (k: string) => h.fields.indexOf(k);
+    const [iT, iHr, iTemp, iVr, iP, iErr, iF, iV] = ['t', 'hr', 'temp', 'vr', 'power', 'err', 'freq', 'volt'].map(f);
+    const base = Date.now() - h.now * 1000;
+    return h.data
+      .filter(r => r.length >= h.fields.length)
+      .map(r => ({
+        t: base + r[iT] * 1000,
+        hr: r[iHr], asic: r[iTemp], vr: r[iVr], power: r[iP], err: r[iErr], freq: r[iF], volt: r[iV],
+        jth: r[iHr] > 0 ? r[iP] / (r[iHr] / 1000) : 0,
+      }));
+  }
+
+  // --- health score -----------------------------------------------------------
+  private updateHealth(i: ISystemInfo) {
+    const alerts: HealthAlert[] = [];
+    let score = 100;
+    const hit = (level: 'bad' | 'warn', msg: string, penalty: number) => { alerts.push({ level, msg }); score -= penalty; };
+    if (i.overheat_mode === 1) hit('bad', 'Overheat mode active', 40);
+    if (i.power_fault) hit('bad', 'Power fault', 40);
+    if (i.hardware_fault) hit('bad', 'Hardware fault', 40);
+    if (i.temp >= 65) hit('bad', 'ASIC temperature too high', 25);
+    else if (i.temp >= 60) hit('warn', 'ASIC temperature high', 8);
+    if (i.vrTemp >= 85) hit('bad', 'VR temperature too high', 20);
+    else if (i.vrTemp >= 75) hit('warn', 'VR temperature high', 5);
+    const rej = this.rejectedPct;
+    if (rej > 2) hit('bad', 'Rejected shares above 2%', 20);
+    else if (rej > 0.5) hit('warn', 'Rejected shares above 0.5%', 6);
+    if (i.errorPercentage > 3) hit('bad', 'ASIC errors above 3%', 20);
+    else if (i.errorPercentage > 1.8) hit('warn', 'ASIC errors above 1.8%', 8);
+    if (this.uartErrorPct > 0.1) hit('bad', 'UART link errors above 0.1%', 10);
+    else if (this.uartErrorPct > 0.01) hit('warn', 'UART link errors detected', 3);
+    if (i.miningPaused) hit('warn', 'Mining paused', 30);
+    else if (!((i.poolConnectedSeconds ?? 0) > 0 || i.responseTime > 0)) hit('bad', 'Pool not connected', 30);
+    else if (i.isUsingFallbackStratum) hit('warn', 'Running on the fallback pool', 10);
+    if (i.uptimeSeconds > 600) {
+      if (this.hashPct > 0 && this.hashPct < 85) hit('bad', 'Hashrate below 85% of expected', 15);
+      else if (this.hashPct > 0 && this.hashPct < 92) hit('warn', 'Hashrate below 92% of expected', 5);
+    }
+    if (i.autotune && i.autotuneState === 4) hit('warn', 'Autotune in fault state', 10);
+    this.healthScore = Math.max(0, Math.round(score));
+    this.healthAlerts = alerts;
+  }
+
+  get healthClass(): string {
+    return this.healthScore >= 85 ? 'ok' : this.healthScore >= 60 ? 'warn' : 'bad';
+  }
+
+  get autotuneReason(): string {
+    return AUTOTUNE_REASONS[this.info?.autotuneReasonCode ?? 0] ?? '-';
+  }
+
+  // --- pool timeline ----------------------------------------------------------
+  private updatePoolEvents(i: ISystemInfo) {
+    const ev = i.poolEvents ?? [];
+    const boot = Date.now() - i.uptimeSeconds * 1000;
+    this.poolEvents = ev.slice().reverse().map(e => {
+      const [label, level] = POOL_EVENT_LABELS[e.e] ?? ['Unknown event', 'warn'];
+      return { time: boot + e.t * 1000, label, level };
+    });
+  }
+
+  public clock(t: number): string {
+    const d = new Date(t);
+    const sameDay = d.toDateString() === new Date().toDateString();
+    return sameDay
+      ? d.toLocaleTimeString(this.i18n.locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      : d.toLocaleString(this.i18n.locale, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+
+  // --- diagnostic export ------------------------------------------------------
+  public exportDiagnostics() {
+    const strip = (o: any) => {
+      const out = { ...o };
+      for (const k of ['ssid', 'ipv4', 'ipv6', 'macAddr', 'stratumUser', 'fallbackStratumUser', 'hostname', 'fullHostname',
+        'mdnsHostname', 'wifiStatus', 'wifiRSSI', 'stratumCert', 'fallbackStratumCert', 'stratumPassword', 'fallbackStratumPassword']) {
+        delete out[k];
+      }
+      if (Array.isArray(out.pools)) {
+        out.pools = out.pools.map((p: any) => {
+          const q = { ...p };
+          for (const k of ['user', 'pass', 'password', 'cert']) delete q[k];
+          return q;
+        });
+      }
+      return out;
+    };
+    forkJoin({
+      info: this.systemService.getInfo().pipe(catchError(() => of(this.info))),
+      asic: this.systemService.getAsicSettings().pipe(catchError(() => of(null))),
+      history24h: this.systemService.getHistory('24h').pipe(catchError(() => of(null))),
+    }).subscribe(({ info, asic, history24h }) => {
+      const report = {
+        generatedAt: new Date().toISOString(),
+        info: info ? strip(info) : null,
+        asic,
+        history24h,
+        browserHistory: this.history.slice(-360),
+      };
+      const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `axeos-diagnostic-${info?.version ?? 'unknown'}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      this.toastr.success('Diagnostic exported (personal data removed)');
+    });
   }
 
   // --- derived values -------------------------------------------------------
@@ -315,7 +478,8 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
       }))
       .filter((p: Point) => p.t < first);
 
-    this.history = [...old, ...this.history].sort((a, b) => a.t - b.t);
+    const cutoff = Date.now() - MAX_RANGE_H * 3600_000;
+    this.history = [...old.filter(p => p.t >= cutoff), ...this.history].sort((a, b) => a.t - b.t);
     this.rebuildCharts();
     this.cdr.markForCheck();
   }
@@ -341,8 +505,15 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
   private rebuildCharts() {
     this.rebuildRegChart();
     const since = Date.now() - this.rangeHours * 3600_000;
-    const pts = this.history.filter(p => p.t >= since);
+    const source = this.rangeHours > MAX_RANGE_H ? this.longHistory : this.history;
+    const pts = this.decimate(source.filter(p => p.t >= since));
     const now = Date.now();
+    const long = this.rangeHours > 24;
+    const fmt = long
+      ? (v: number) => new Date(v).toLocaleString(this.i18n.locale, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+      : (v: number) => new Date(v).toLocaleTimeString(this.i18n.locale, { hour: '2-digit', minute: '2-digit' });
+    this.perfOptions.scales.x.ticks.callback = fmt;
+    this.tuneOptions.scales.x.ticks.callback = fmt;
     for (const o of [this.perfOptions, this.tuneOptions]) {
       o.scales.x.min = since;
       o.scales.x.max = now;
@@ -353,7 +524,7 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
       yAxisID: axis, fill, pointRadius: 0, borderWidth: 2, tension: 0.25,
     });
 
-    this.perfChart = {
+    if (this.chartVisible) this.perfChart = {
       datasets: [
         ds('Hashrate (GH/s)', 'hr', '#3b82f6', 'y', true),
         ds('ASIC °C', 'asic', '#f97316', 'y1'),
@@ -367,6 +538,22 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
         ds('J/TH', 'jth', '#22c55e', 'y1'),
       ]
     };
+  }
+
+  // Keep charts cheap: bucket-average down to MAX_CHART_POINTS points
+  private decimate(pts: Point[]): Point[] {
+    if (pts.length <= MAX_CHART_POINTS) return pts;
+    const size = Math.ceil(pts.length / MAX_CHART_POINTS);
+    const out: Point[] = [];
+    for (let k = 0; k < pts.length; k += size) {
+      const b = pts.slice(k, k + size);
+      const avg = (key: keyof Point) => b.reduce((s, p) => s + ((p[key] as number) ?? 0), 0) / b.length;
+      out.push({
+        t: b[b.length - 1].t, hr: avg('hr'), vr: avg('vr'), asic: avg('asic'), power: avg('power'),
+        err: avg('err'), jth: avg('jth'), freq: avg('freq'), volt: avg('volt'),
+      });
+    }
+    return out;
   }
 
   private buildOptions(left: string, right: string) {

@@ -278,46 +278,56 @@ static bool parse_mining_notify(cJSON *json, StratumApiV1Message *message)
         return false;
     }
 
+    // Validate every field before allocating: a malformed notify must not crash the parser
+    for (int i = 0; i < 8; i++) {
+        if (i == 4) continue;
+        cJSON *item = cJSON_GetArrayItem(params, i);
+        if (!cJSON_IsString(item) || item->valuestring == NULL) {
+            ESP_LOGE(TAG, "Invalid param %d in mining.notify", i);
+            return false;
+        }
+    }
+    if (strlen(cJSON_GetArrayItem(params, 1)->valuestring) < HASH_SIZE * 2) {
+        ESP_LOGE(TAG, "Invalid prev_block_hash in mining.notify");
+        return false;
+    }
+    cJSON *merkle_branch = cJSON_GetArrayItem(params, 4);
+    if (!merkle_branch || !cJSON_IsArray(merkle_branch)) {
+        ESP_LOGE(TAG, "Invalid merkle_branch in mining.notify");
+        return false;
+    }
+    size_t n_branches = cJSON_GetArraySize(merkle_branch);
+    if (n_branches > MAX_MERKLE_BRANCHES) {
+        ESP_LOGE(TAG, "Too many Merkle branches: %zu", n_branches);
+        return false;
+    }
+    for (size_t i = 0; i < n_branches; i++) {
+        cJSON *b = cJSON_GetArrayItem(merkle_branch, i);
+        if (!cJSON_IsString(b) || b->valuestring == NULL || strlen(b->valuestring) < HASH_SIZE * 2) {
+            ESP_LOGE(TAG, "Invalid Merkle branch %zu in mining.notify", i);
+            return false;
+        }
+    }
+
     mining_notify *new_work = calloc(1, sizeof(mining_notify));
     if (!new_work) {
         ESP_LOGE(TAG, "Memory allocation failed for mining_notify");
         return false;
     }
 
-    cJSON *job_id_item = cJSON_GetArrayItem(params, 0);
-    if (!job_id_item || !cJSON_IsString(job_id_item)) {
-        ESP_LOGE(TAG, "Invalid job_id in mining.notify");
-        free(new_work);
-        return false;
-    }
-
-    new_work->job_id = strdup(job_id_item->valuestring);
+    new_work->job_id = strdup(cJSON_GetArrayItem(params, 0)->valuestring);
     new_work->prev_block_hash = strdup(cJSON_GetArrayItem(params, 1)->valuestring);
     new_work->coinbase_1 = strdup(cJSON_GetArrayItem(params, 2)->valuestring);
     new_work->coinbase_2 = strdup(cJSON_GetArrayItem(params, 3)->valuestring);
-
-    cJSON *merkle_branch = cJSON_GetArrayItem(params, 4);
-    if (!merkle_branch || !cJSON_IsArray(merkle_branch)) {
-        ESP_LOGE(TAG, "Invalid merkle_branch in mining.notify");
-        free(new_work->job_id);
-        free(new_work->prev_block_hash);
-        free(new_work->coinbase_1);
-        free(new_work->coinbase_2);
-        free(new_work);
+    new_work->n_merkle_branches = n_branches;
+    new_work->merkle_branches = n_branches ? malloc(HASH_SIZE * n_branches) : NULL;
+    if (!new_work->job_id || !new_work->prev_block_hash || !new_work->coinbase_1 || !new_work->coinbase_2 ||
+        (n_branches && !new_work->merkle_branches)) {
+        ESP_LOGE(TAG, "Memory allocation failed for mining_notify fields");
+        STRATUM_V1_free_mining_notify(new_work);
         return false;
     }
-    new_work->n_merkle_branches = cJSON_GetArraySize(merkle_branch);
-    if (new_work->n_merkle_branches > MAX_MERKLE_BRANCHES) {
-        ESP_LOGE(TAG, "Too many Merkle branches: %zu", new_work->n_merkle_branches);
-        free(new_work->job_id);
-        free(new_work->prev_block_hash);
-        free(new_work->coinbase_1);
-        free(new_work->coinbase_2);
-        free(new_work);
-        return false;
-    }
-    new_work->merkle_branches = malloc(HASH_SIZE * new_work->n_merkle_branches);
-    for (size_t i = 0; i < new_work->n_merkle_branches; i++) {
+    for (size_t i = 0; i < n_branches; i++) {
         hex2bin(cJSON_GetArrayItem(merkle_branch, i)->valuestring, new_work->merkle_branches + HASH_SIZE * i, HASH_SIZE);
     }
 

@@ -46,6 +46,17 @@ typedef struct PoolConfig
 #define MAX_BLOCK_SIGNALS 8
 #define MAX_BLOCK_SIGNAL_LEN 16
 #define MAX_POOLS 8
+#define POOL_EVENTS_MAX 16
+
+typedef enum {
+    POOL_EVT_CONNECT_PRIMARY = 1,
+    POOL_EVT_CONNECT_FALLBACK = 2,
+    POOL_EVT_SWITCH_FALLBACK = 3,
+    POOL_EVT_SWITCH_PRIMARY = 4,
+    POOL_EVT_PAUSED = 5,
+    POOL_EVT_RESUMED = 6,
+    POOL_EVT_FALLBACK_FAILED = 7,
+} pool_event_type_t;
 
 // Job id slots tracked per ASIC. Job ids are 7-bit (0..127) on all supported
 // BM13xx parts, so both the active_jobs and valid_jobs tables are sized to 128.
@@ -128,6 +139,11 @@ typedef struct SystemModule
     int cached_partitions_count;
     char mdns_hostname[64];
     char full_hostname[70];
+    uint32_t duplicate_shares_avoided;
+    // Pool connection timeline (ring buffer, newest at pool_events_head-1)
+    struct { uint32_t uptime_s; uint8_t type; } pool_events[POOL_EVENTS_MAX];
+    uint8_t pool_events_head;
+    uint8_t pool_events_count;
 } SystemModule;
 
 typedef struct SelfTestNonceMeasurement
@@ -227,5 +243,8 @@ typedef struct GlobalState
         char extranonce2[72];
     } job_view;
 } GlobalState;
+
+// Guards SYSTEM_MODULE.identify_mode_time_ms / lcd_scroll_request (HTTP server vs screen task)
+extern portMUX_TYPE identify_mux;
 
 #endif /* GLOBAL_STATE_H_ */

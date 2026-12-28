@@ -28,6 +28,8 @@ typedef struct
     float domain_balance;     // v3.1.11 (piste 7): weakest hash domain / mean domain (1.0 = balanced)
     int8_t weak_domain;       // index of the weakest hash domain, -1 = unknown
     uint32_t thermal_backoffs; // anticipated back-offs triggered by the thermal model
+    char autotune_action[48];    // last autotune decision (human readable)
+    uint8_t autotune_reason_code; // autotune_reason_t
 } PowerManagementModule;
 
 void POWER_MANAGEMENT_init_frequency(GlobalState * GLOBAL_STATE);

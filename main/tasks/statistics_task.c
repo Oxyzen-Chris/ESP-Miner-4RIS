@@ -11,6 +11,7 @@
 #include "global_state.h"
 #include "nvs_config.h"
 #include "connect.h"
+#include "history_store.h"
 
 #define DEFAULT_POLL_RATE 1000
 
@@ -193,6 +194,8 @@ void statistics_task(void * pvParameters)
         } else {
             removeStatisticsBuffer();
         }
+
+        history_store_sample(GLOBAL_STATE); // long-term 24 h / 7 d tiers, independent of statisticsFrequency
 
         vTaskDelayUntil(&taskWakeTime, DEFAULT_POLL_RATE / portTICK_PERIOD_MS); // taskWakeTime is automatically updated
     }

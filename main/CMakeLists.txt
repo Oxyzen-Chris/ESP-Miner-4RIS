@@ -50,6 +50,7 @@ SRCS
     "./tasks/power_management_task.c"
     "./tasks/autotune.c"
     "./tasks/statistics_task.c"
+    "./tasks/history_store.c"
     "./tasks/scoreboard.c"
     "./tasks/hashrate_monitor_task.c"
     "./tasks/fan_controller_task.c"

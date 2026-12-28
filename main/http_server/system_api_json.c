@@ -87,6 +87,28 @@ static void system_api_add_telemetry(cJSON *root, GlobalState *g) {
     cJSON_AddNumberToObject(root, "thermalBackoffs", g->POWER_MANAGEMENT_MODULE.thermal_backoffs);
     cJSON_AddFloatToObject(root, "fanSetpointEff", g->POWER_MANAGEMENT_MODULE.fan_setpoint_eff);
     {
+        char action[sizeof(g->POWER_MANAGEMENT_MODULE.autotune_action)];
+        memcpy(action, g->POWER_MANAGEMENT_MODULE.autotune_action, sizeof(action));
+        action[sizeof(action) - 1] = 0;
+        cJSON_AddStringToObject(root, "autotuneAction", action);
+        cJSON_AddNumberToObject(root, "autotuneReasonCode", g->POWER_MANAGEMENT_MODULE.autotune_reason_code);
+    }
+    cJSON_AddNumberToObject(root, "duplicateSharesAvoided", g->SYSTEM_MODULE.duplicate_shares_avoided);
+    {
+        uint32_t ev_t[POOL_EVENTS_MAX];
+        uint8_t ev_type[POOL_EVENTS_MAX];
+        int ev_n = 0;
+        SYSTEM_copy_pool_events(g, ev_t, ev_type, &ev_n);
+        cJSON *events = cJSON_AddArrayToObject(root, "poolEvents");
+        for (int k = 0; events && k < ev_n; k++) {
+            cJSON *e = cJSON_CreateObject();
+            if (!e) break;
+            cJSON_AddNumberToObject(e, "t", ev_t[k]);
+            cJSON_AddNumberToObject(e, "e", ev_type[k]);
+            cJSON_AddItemToArray(events, e);
+        }
+    }
+    {
         char * vmap = nvs_config_get_string(NVS_CONFIG_AUTOTUNE_VMAP);
         cJSON_AddStringToObject(root, "autotuneVmap", vmap ? vmap : "");
         free(vmap);

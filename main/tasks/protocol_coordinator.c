@@ -295,6 +295,7 @@ static void switch_to_fallback(GlobalState *gs)
     gs->stratum_protocol = s_fallback_protocol;
     s_running_protocol = s_fallback_protocol;
     s_state = COORD_STATE_RUNNING_FALLBACK;
+    SYSTEM_record_pool_event(gs, POOL_EVT_SWITCH_FALLBACK);
 
     ESP_LOGI(TAG, "Switching to fallback pool (%s)",
              s_fallback_protocol == STRATUM_PROTOCOL_V2 ? STRATUM_V2 : STRATUM_V1);
@@ -320,6 +321,7 @@ static void switch_to_primary(GlobalState *gs)
     gs->stratum_protocol = s_primary_protocol;
     s_running_protocol = s_primary_protocol;
     s_state = COORD_STATE_RUNNING_PRIMARY;
+    SYSTEM_record_pool_event(gs, POOL_EVT_SWITCH_PRIMARY);
 
     start_protocol_task(gs, s_primary_protocol);
 
@@ -363,6 +365,7 @@ static void enter_paused_state(GlobalState *gs)
     s_state = COORD_STATE_PAUSED;
     gs->SYSTEM_MODULE.pools_unavailable = true;
     s_heartbeat_enabled = false;
+    SYSTEM_record_pool_event(gs, POOL_EVT_PAUSED);
     ESP_LOGW(TAG, "All configured pools unreachable, pausing mining to conserve power.");
 }
 
@@ -382,6 +385,7 @@ static void resume_on_pool(GlobalState *gs, bool use_fallback)
 
     queue_clear(&gs->stratum_queue);
     reset_share_stats(gs);
+    SYSTEM_record_pool_event(gs, POOL_EVT_RESUMED);
 
     ESP_LOGI(TAG, "Pool recovery: %s pool reachable, resuming mining (%s)",
              use_fallback ? "fallback" : "primary",
@@ -452,6 +456,7 @@ static void handle_event(GlobalState *gs, coordinator_event_t evt)
                 switch_to_fallback(gs);
             } else if (s_state == COORD_STATE_RUNNING_FALLBACK) {
                 ESP_LOGI(TAG, "Fallback failed, trying primary");
+                SYSTEM_record_pool_event(gs, POOL_EVT_FALLBACK_FAILED);
                 queue_clear(&gs->stratum_queue);
                 reset_share_stats(gs);
                 gs->SYSTEM_MODULE.is_using_fallback = false;

@@ -42,4 +42,9 @@ stratum_protocol_t stratum_protocol_from_string(const char *s);
 sv2_channel_type_t sv2_channel_type_from_string(const char *s);
 void SYSTEM_load_pool_from_nvs(GlobalState * GLOBAL_STATE, int i);
 
+// Record a pool connection event (pool_event_type_t) in the timeline ring.
+void SYSTEM_record_pool_event(GlobalState * GLOBAL_STATE, int type);
+// Copy the timeline in chronological order (arrays sized POOL_EVENTS_MAX).
+void SYSTEM_copy_pool_events(GlobalState * GLOBAL_STATE, uint32_t * uptime_s, uint8_t * type, int * count);
+
 #endif /* SYSTEM_H_ */

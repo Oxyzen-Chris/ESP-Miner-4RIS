@@ -20,6 +20,44 @@
 
 static const char *TAG = "asic_result";
 
+// Ring of recently seen results: the ASIC can report the same nonce twice,
+// which the pool rejects as "duplicate share". Filter them before submitting.
+#define DEDUP_RING_SIZE 64
+static uint64_t dedup_ring[DEDUP_RING_SIZE];
+static uint8_t dedup_head;
+
+static uint64_t fnv1a64(uint64_t h, const void *data, size_t len)
+{
+    const uint8_t *p = (const uint8_t *)data;
+    for (size_t i = 0; i < len; i++) {
+        h ^= p[i];
+        h *= 0x100000001b3ULL;
+    }
+    return h;
+}
+
+static uint64_t result_key(const bm_job *job, uint32_t nonce, uint32_t rolled_version)
+{
+    uint64_t h = 0xcbf29ce484222325ULL;
+    h = fnv1a64(h, job->jobid, strnlen(job->jobid, sizeof(job->jobid)));
+    h = fnv1a64(h, job->extranonce2, strnlen(job->extranonce2, sizeof(job->extranonce2)));
+    h = fnv1a64(h, &job->ntime, sizeof(job->ntime));
+    h = fnv1a64(h, &nonce, sizeof(nonce));
+    h = fnv1a64(h, &rolled_version, sizeof(rolled_version));
+    return h ? h : 1;
+}
+
+// Returns true if the key was already seen; otherwise records it.
+static bool dedup_check_and_add(uint64_t key)
+{
+    for (int i = 0; i < DEDUP_RING_SIZE; i++) {
+        if (dedup_ring[i] == key) return true;
+    }
+    dedup_ring[dedup_head] = key;
+    dedup_head = (dedup_head + 1) % DEDUP_RING_SIZE;
+    return false;
+}
+
 void ASIC_result_task(void *pvParameters)
 {
     GlobalState *GLOBAL_STATE = (GlobalState *)pvParameters;
@@ -81,6 +119,12 @@ void ASIC_result_task(void *pvParameters)
         }
 
         uint32_t version_bits = asic_result->rolled_version ^ active_job->version;
+        if (dedup_check_and_add(result_key(active_job, asic_result->nonce, asic_result->rolled_version))) {
+            GLOBAL_STATE->SYSTEM_MODULE.duplicate_shares_avoided++;
+            ESP_LOGW(TAG, "Duplicate result ignored: job %s nonce %08" PRIX32 " ver %08" PRIX32,
+                     active_job->jobid, asic_result->nonce, asic_result->rolled_version);
+            continue;
+        }
         if (nonce_diff >= active_job->pool_diff)
         {
             if (GLOBAL_STATE->stratum_protocol == STRATUM_PROTOCOL_V2) {

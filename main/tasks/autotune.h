@@ -14,6 +14,18 @@ typedef enum {
     AUTOTUNE_FAULT,      // unstable even at the lowest bounds, values frozen
 } autotune_state_t;
 
+// Reason of the last autotune decision (exposed as autotuneReasonCode)
+typedef enum {
+    AT_REASON_NONE = 0,
+    AT_REASON_STABLE = 1,        // stable window: climb or hold
+    AT_REASON_MARGINAL = 2,      // errors between OK and HI thresholds
+    AT_REASON_UNSTABLE = 3,      // high errors, low hashrate ratio or domain imbalance
+    AT_REASON_COMM = 4,          // UART CRC/preamble/length errors above threshold
+    AT_REASON_HARD_LIMIT = 5,    // temperature/power hard limit
+    AT_REASON_THERMAL = 6,       // thermal model prediction
+    AT_REASON_DESCENT = 7,       // undervolt search
+} autotune_reason_t;
+
 /*
  * Bounded frequency/voltage tuner. Called from the power management loop.
  * When autotune is enabled in NVS ("autotune"), it overrides the target

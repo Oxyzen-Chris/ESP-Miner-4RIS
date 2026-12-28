@@ -323,6 +323,7 @@ void stratum_v1_task(void *pvParameters)
                  sizeof(GLOBAL_STATE->SYSTEM_MODULE.pool_connection_info),
                  "%s%s", protocol, tls_status);
         GLOBAL_STATE->SYSTEM_MODULE.pool_connected_us = esp_timer_get_time();
+        SYSTEM_record_pool_event(GLOBAL_STATE, GLOBAL_STATE->SYSTEM_MODULE.is_using_fallback ? POOL_EVT_CONNECT_FALLBACK : POOL_EVT_CONNECT_PRIMARY);
 
         stratum_v1_reset_uid(GLOBAL_STATE);
         SYSTEM_clean_jobs_queue(GLOBAL_STATE);

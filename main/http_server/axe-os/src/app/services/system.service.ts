@@ -10,7 +10,8 @@ import {
   SystemAsic as ISystemASIC,
   SystemScoreboardEntry as ISystemScoreboardEntry,
   Settings,
-  GenericResponse
+  GenericResponse,
+  SystemHistory
 } from '../generated/models';
 import { Api } from '../generated/api';
 import * as functions from '../generated/functions';
@@ -323,6 +324,16 @@ export class SystemApiService {
         nonce: "00000001",
         version_bits: "20000000"
       }]).pipe(delay(1000));
+  }
+
+  public getHistory(range: '24h' | '7d', uri: string = ''): Observable<SystemHistory> {
+    if (!environment.mock) {
+      return this.httpClient.get<SystemHistory>(`${uri}/api/system/history?range=${range}`).pipe(timeout(15000));
+    }
+    const step = range === '7d' ? 600 : 60;
+    const now = 86400;
+    const data = Array.from({ length: 120 }, (_, k) => [now - (120 - k) * step, 1200 + Math.sin(k / 8) * 60, 55, 62, 18, 0.8, 600, 1150]);
+    return of({ range, step, now, fields: ['t', 'hr', 'temp', 'vr', 'power', 'err', 'freq', 'volt'], data });
   }
 
   public restart(uri: string = ''): Observable<GenericResponse> {

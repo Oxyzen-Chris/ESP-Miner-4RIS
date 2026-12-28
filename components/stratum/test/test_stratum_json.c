@@ -245,6 +245,14 @@ TEST_CASE("Parse stratum invalid json or malformed parameters", "[stratum]")
     StratumApiV1Message stratum_api_v1_message2 = {};
     const char *json_string2 = "invalid json";
     TEST_ASSERT_FALSE(STRATUM_V1_parse(&stratum_api_v1_message2, json_string2));
+
+    // Wrong types / truncated hashes must be rejected without crashing
+    StratumApiV1Message msg3 = {};
+    TEST_ASSERT_FALSE(STRATUM_V1_parse(&msg3, "{\"id\":null,\"method\":\"mining.notify\",\"params\":[\"1\",123,\"a\",\"b\",[],\"20000000\",\"1705ae3a\",\"647025b5\",true]}"));
+    StratumApiV1Message msg4 = {};
+    TEST_ASSERT_FALSE(STRATUM_V1_parse(&msg4, "{\"id\":null,\"method\":\"mining.notify\",\"params\":[\"1\",\"abcd\",\"a\",\"b\",[],\"20000000\",\"1705ae3a\",\"647025b5\",true]}"));
+    StratumApiV1Message msg5 = {};
+    TEST_ASSERT_FALSE(STRATUM_V1_parse(&msg5, "{\"id\":null,\"method\":\"mining.notify\",\"params\":[\"1\",\"bf44fd3513dc7b837d60e5c628b572b448d204a8000007490000000000000000\",\"a\",\"b\",[\"00\"],\"20000000\",\"1705ae3a\",\"647025b5\",true]}"));
 }
 
 TEST_CASE("Parse stratum mining.set_extranonce params", "[stratum]")
