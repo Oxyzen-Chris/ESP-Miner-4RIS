@@ -1131,6 +1131,13 @@ static esp_err_t POST_identify(httpd_req_t * req)
 
     ESP_LOGI(TAG, "Identify mode enabled for 30s");
 
+    bool scroll_mode = false;
+    char query[32];
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+        char mode[16];
+        scroll_mode = httpd_query_key_value(query, "mode", mode, sizeof(mode)) == ESP_OK && strcmp(mode, "scroll") == 0;
+    }
+
     httpd_resp_set_type(req, "application/json");
 
     cJSON * root = cJSON_CreateObject();
@@ -1139,12 +1146,15 @@ static esp_err_t POST_identify(httpd_req_t * req)
         return ESP_OK;
     }
 
-    if (GLOBAL_STATE->SYSTEM_MODULE.identify_mode_time_ms > 0) {
+    if (scroll_mode) {
+        GLOBAL_STATE->SYSTEM_MODULE.lcd_scroll_request = true;
+        cJSON_AddStringToObject(root, "message", "The device scrolls the configured text on its LCD.");
+    } else if (GLOBAL_STATE->SYSTEM_MODULE.identify_mode_time_ms > 0) {
         GLOBAL_STATE->SYSTEM_MODULE.identify_mode_time_ms = 0;
-        cJSON_AddStringToObject(root, "message", "The device no longer says \"Hi!\".");
+        cJSON_AddStringToObject(root, "message", "The device no longer shows its LCD text.");
     } else {
         GLOBAL_STATE->SYSTEM_MODULE.identify_mode_time_ms = 30000;
-         cJSON_AddStringToObject(root, "message", "The device says \"Hi!\" for 30 seconds.");
+         cJSON_AddStringToObject(root, "message", "The device shows its LCD text for 30 seconds.");
     }
 
     esp_err_t res = HTTP_send_json(req, root, &api_common_prebuffer_len);

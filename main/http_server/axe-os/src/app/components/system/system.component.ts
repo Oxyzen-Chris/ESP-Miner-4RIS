@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Component, ElementRef, OnInit, OnDestroy, ViewChild } from '@angular/core';
 import { Observable, Subject, combineLatest, shareReplay, first, takeUntil, map } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { getHttpErrorMessage } from 'src/app/utils/error-handler';
@@ -35,6 +35,19 @@ export class SystemComponent implements OnInit, OnDestroy {
   public systemRows$: Observable<TableRow[]>;
   public isConnected$: Observable<boolean>;
 
+  public lcdText = '';
+  public lcdFontSize = 28;
+  public lcdScrollText = '';
+  public lcdScrollEnabled = 0;
+  public readonly lcdFontSizes = [16, 20, 24, 28];
+  private lcdCanvas?: ElementRef<HTMLCanvasElement>;
+  private lcdLoaded = false;
+
+  @ViewChild('lcdCanvas') set lcdCanvasRef(ref: ElementRef<HTMLCanvasElement> | undefined) {
+    this.lcdCanvas = ref;
+    if (ref) setTimeout(() => this.drawLcd());
+  }
+
   private destroy$ = new Subject<void>();
 
   constructor(
@@ -60,6 +73,15 @@ export class SystemComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit() {
+    this.liveDataService.info$.pipe(first(), takeUntil(this.destroy$)).subscribe(info => {
+      if (this.lcdLoaded) return;
+      this.lcdLoaded = true;
+      this.lcdText = info.lcdText ?? '4RiS Mine';
+      this.lcdFontSize = info.lcdFontSize ?? 28;
+      this.lcdScrollText = info.lcdScrollText ?? '';
+      this.lcdScrollEnabled = info.lcdScrollEnabled ?? 0;
+      this.drawLcd();
+    });
     this.systemRows$
       .pipe(first(), this.loadingService.lockUIUntilComplete(), takeUntil(this.destroy$))
       .subscribe();
@@ -133,6 +155,55 @@ export class SystemComponent implements OnInit, OnDestroy {
     this.systemService.restart().subscribe({
       next: () => this.toastr.success('Restart command sent.'),
       error: () => this.toastr.error('Restart failed')
+    });
+  }
+
+  // Same rule as the firmware: largest gothic size not above the chosen one that fits the 128 px width
+  drawLcd(): void {
+    const canvas = this.lcdCanvas?.nativeElement;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    const draw = () => {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const text = this.lcdText || '4RiS Mine';
+      let idx = 0;
+      this.lcdFontSizes.forEach((s: number, i: number) => { if (s <= this.lcdFontSize) idx = i; });
+      for (; idx > 0; idx--) {
+        ctx.font = `700 ${this.lcdFontSizes[idx]}px UnifrakturCook`;
+        if (ctx.measureText(text).width <= canvas.width - 2) break;
+      }
+      ctx.font = `700 ${this.lcdFontSizes[idx]}px UnifrakturCook`;
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1);
+    };
+    draw();
+    document.fonts?.load('700 24px UnifrakturCook').then(draw).catch(() => undefined);
+  }
+
+  saveLcd(show: boolean): void {
+    this.systemService.updateSystem('', { lcdText: this.lcdText, lcdFontSize: this.lcdFontSize }).subscribe({
+      next: () => {
+        this.toastr.success('LCD text saved');
+        if (show) this.identifyDevice();
+      },
+      error: (err: HttpErrorResponse) => this.toastr.error(`Could not save the LCD text. ${getHttpErrorMessage(err)}`)
+    });
+  }
+
+  saveLcdScroll(test: boolean): void {
+    this.systemService.updateSystem('', { lcdScrollText: this.lcdScrollText, lcdScrollEnabled: this.lcdScrollEnabled }).subscribe({
+      next: () => {
+        this.toastr.success('Scrolling text saved');
+        if (test) {
+          this.systemService.identifyScroll().subscribe({
+            error: (err: HttpErrorResponse) => this.toastr.error(`Could not start the scroll. ${getHttpErrorMessage(err)}`)
+          });
+        }
+      },
+      error: (err: HttpErrorResponse) => this.toastr.error(`Could not save the scrolling text. ${getHttpErrorMessage(err)}`)
     });
   }
 

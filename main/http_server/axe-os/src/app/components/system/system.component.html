@@ -17,6 +17,7 @@
     </div>
   </div>
 
+  <div class="flex flex-column gap-3">
   <div class="card">
     <h2>Overview</h2>
     <div class="mt-4">
@@ -54,6 +55,45 @@
         </tr>
       </table>
     </div>
+  </div>
+
+  <div class="card lcd-card">
+    <h2>LCD screen</h2>
+    <div class="lcd-screen mt-3">
+      <canvas #lcdCanvas width="128" height="32"></canvas>
+    </div>
+    <div class="lcd-grid mt-3">
+      <label class="text-secondary" for="lcdText">Text</label>
+      <input id="lcdText" type="text" class="lcd-input" maxlength="16" [(ngModel)]="lcdText" (ngModelChange)="drawLcd()" />
+      <label class="text-secondary" for="lcdFont">Font size</label>
+      <select id="lcdFont" class="lcd-input" [(ngModel)]="lcdFontSize" (ngModelChange)="drawLcd()">
+        @for (s of lcdFontSizes; track s) {
+          <option [ngValue]="s">{{ s }} px</option>
+        }
+      </select>
+    </div>
+    <div class="text-secondary lcd-hint"><span>{{ lcdText.length }}/16</span> <span>Gothic font, reduced automatically if the text is too wide.</span></div>
+    <div class="lcd-actions mt-3">
+      <button class="btn btn-primary" (click)="saveLcd(false)">Save</button>
+      <button class="btn btn-primary" (click)="saveLcd(true)">Save and show on the screen</button>
+    </div>
+
+    <h3 class="mt-5">Scrolling text</h3>
+    <div class="lcd-grid mt-3">
+      <label class="text-secondary" for="lcdScroll">Text</label>
+      <input id="lcdScroll" type="text" class="lcd-input" maxlength="64" [(ngModel)]="lcdScrollText" />
+      <label class="text-secondary" for="lcdScrollEn">At startup</label>
+      <select id="lcdScrollEn" class="lcd-input" [(ngModel)]="lcdScrollEnabled">
+        <option [ngValue]="0">Disabled</option>
+        <option [ngValue]="1">Enabled</option>
+      </select>
+    </div>
+    <div class="text-secondary lcd-hint"><span>{{ lcdScrollText.length }}/64</span> <span>The scroll lasts 8 seconds at most.</span></div>
+    <div class="lcd-actions mt-3">
+      <button class="btn btn-primary" (click)="saveLcdScroll(false)">Save</button>
+      <button class="btn btn-primary" (click)="saveLcdScroll(true)">Save and test</button>
+    </div>
+  </div>
   </div>
   </div>
 }

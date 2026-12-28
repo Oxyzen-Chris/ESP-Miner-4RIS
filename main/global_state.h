@@ -95,6 +95,7 @@ typedef struct SystemModule
     bool ap_enabled;
     bool is_connected;
     int identify_mode_time_ms;
+    bool lcd_scroll_request;
     PoolConfig pools[MAX_POOLS];
     uint16_t primary_pool_index;
     uint16_t secondary_pool_index;

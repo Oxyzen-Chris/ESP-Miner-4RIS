@@ -385,6 +385,14 @@ export class SystemApiService {
     return of({ message: 'Device identified (mock)' });
   }
 
+  public identifyScroll(uri: string = ''): Observable<GenericResponse> {
+    if (!environment.mock) {
+      return this.httpClient.post<GenericResponse>(`${uri}/api/system/identify?mode=scroll`, {});
+    }
+
+    return of({ message: 'Scroll started (mock)' });
+  }
+
   public updateSystem(uri: string = '', update: any): Observable<any | ISystemUpdateResponse> {
     if (!environment.mock && this.api && !uri) {
       return from(this.api.invoke(functions.updateSystemSettings, { body: update as Settings }));

@@ -1,4 +1,5 @@
 #include <inttypes.h>
+#include <stdlib.h>
 #include <string.h>
 #include "esp_log.h"
 #include "esp_err.h"
@@ -46,6 +47,12 @@ extern const lv_font_t ui_font_DigitalNumbers28;
 extern const lv_font_t ui_font_OpenSansBold13;
 extern const lv_font_t ui_font_OpenSansBold14;
 extern const lv_font_t ui_font_AngelWish40;
+extern const lv_font_t ui_font_Gothic16;
+extern const lv_font_t ui_font_Gothic20;
+extern const lv_font_t ui_font_Gothic24;
+extern const lv_font_t ui_font_Gothic28;
+
+#define LCD_SCROLL_MAX_MS 8000
 
 static lv_img_dsc_t bitaxe_logo_inverted;
 static lv_img_dsc_t osmu_logo_inverted;
@@ -103,7 +110,10 @@ static lv_obj_t *wifi_signal_strength_label;
 static lv_obj_t *wifi_uptime_label;
 
 static lv_obj_t *notification_label;
-static lv_obj_t *identify_image;
+static lv_obj_t *identify_image; // label shown by "Identify device"
+static lv_obj_t *scroll_label;
+static bool lcd_scrolling;
+static bool overlay_active;
 
 static float current_hashrate;
 static float current_power;
@@ -530,12 +540,80 @@ static lv_obj_t * create_scr_wifi() {
     return scr;
 }
 
+static const struct { uint16_t size; const lv_font_t * font; } lcd_fonts[] = {
+    {16, &ui_font_Gothic16}, {20, &ui_font_Gothic20}, {24, &ui_font_Gothic24}, {28, &ui_font_Gothic28},
+};
+
+// Largest gothic font not above the requested size for which the text fits the screen width
+static void lcd_apply_static_text(void)
+{
+    char * text = nvs_config_get_string(NVS_CONFIG_LCD_TEXT);
+    const char * shown = (text && text[0]) ? text : "4RiS Mine";
+    uint16_t wanted = nvs_config_get_u16(NVS_CONFIG_LCD_FONT_SIZE);
+
+    int idx = 0;
+    for (int i = 0; i < 4; i++) {
+        if (lcd_fonts[i].size <= wanted) idx = i;
+    }
+    for (; idx > 0; idx--) {
+        lv_point_t sz;
+        lv_text_get_size(&sz, shown, lcd_fonts[idx].font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        if (sz.x <= lv_display_get_horizontal_resolution(NULL) - 2) break;
+    }
+    lv_obj_set_style_text_font(identify_image, lcd_fonts[idx].font, LV_PART_MAIN);
+    lv_label_set_text(identify_image, shown);
+    lv_obj_align(identify_image, LV_ALIGN_CENTER, 0, 0);
+    free(text);
+}
+
+static void lcd_scroll_anim_cb(void * obj, int32_t x)
+{
+    lv_obj_set_x(obj, x);
+}
+
+// Returns the duration of the scroll in ms (0 if there is nothing to scroll); never above LCD_SCROLL_MAX_MS
+static uint32_t lcd_start_scroll(void)
+{
+    char * text = nvs_config_get_string(NVS_CONFIG_LCD_SCROLL_TEXT);
+    if (!text || !text[0]) {
+        free(text);
+        return 0;
+    }
+    lv_label_set_text(scroll_label, text);
+    free(text);
+    lv_obj_align(scroll_label, LV_ALIGN_LEFT_MID, 0, 0);
+
+    int32_t width = lv_display_get_horizontal_resolution(NULL);
+    lv_point_t sz;
+    lv_text_get_size(&sz, lv_label_get_text(scroll_label), &ui_font_Gothic20, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    uint32_t duration = (uint32_t)(width + sz.x) * 25;
+    if (duration > LCD_SCROLL_MAX_MS) duration = LCD_SCROLL_MAX_MS;
+
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, scroll_label);
+    lv_anim_set_exec_cb(&a, lcd_scroll_anim_cb);
+    lv_anim_set_values(&a, width, -sz.x);
+    lv_anim_set_duration(&a, duration);
+    lv_anim_start(&a);
+    return duration;
+}
+
 static void scr_create_overlay()
 {
-    identify_image = lv_img_create(lv_layer_top());
-    lv_img_set_src(identify_image, &identify_text);
+    identify_image = lv_label_create(lv_layer_top());
+    lv_label_set_text(identify_image, "4RiS Mine");
+    lv_obj_set_style_text_font(identify_image, &ui_font_Gothic28, LV_PART_MAIN);
+    lv_obj_set_style_text_color(identify_image, lv_color_white(), LV_PART_MAIN);
     lv_obj_align(identify_image, LV_ALIGN_CENTER, 0, 0);
     lv_obj_add_flag(identify_image, LV_OBJ_FLAG_HIDDEN);
+
+    scroll_label = lv_label_create(lv_layer_top());
+    lv_label_set_long_mode(scroll_label, LV_LABEL_LONG_MODE_CLIP);
+    lv_obj_set_width(scroll_label, LV_SIZE_CONTENT);
+    lv_obj_set_style_text_font(scroll_label, &ui_font_Gothic20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(scroll_label, lv_color_white(), LV_PART_MAIN);
+    lv_obj_add_flag(scroll_label, LV_OBJ_FLAG_HIDDEN);
 
     notification_label = lv_label_create(lv_layer_top());
     lv_label_set_text(notification_label, "");
@@ -675,10 +753,21 @@ static void screen_update_cb(lv_timer_t * timer)
     uint32_t inactive_time = lv_display_get_inactive_time(NULL);
     screen_t current_screen = get_current_screen();
 
+    if (module->lcd_scroll_request) {
+        module->lcd_scroll_request = false;
+        uint32_t duration = lcd_start_scroll();
+        if (duration > 0) {
+            lcd_scrolling = true;
+            module->identify_mode_time_ms = duration + 2 * SCREEN_UPDATE_MS;
+        }
+    }
     if (module->identify_mode_time_ms > 0) {
         module->identify_mode_time_ms -= SCREEN_UPDATE_MS;
     }
     bool is_identify_mode = module->identify_mode_time_ms > 0;
+    if (!is_identify_mode) {
+        lcd_scrolling = false;
+    }
 
     bool enable_display = false;
     if (display_timeout_config < 0) {
@@ -714,8 +803,18 @@ static void screen_update_cb(lv_timer_t * timer)
         return;
     }
 
-    if (is_identify_mode == lv_obj_has_flag(identify_image, LV_OBJ_FLAG_HIDDEN)) {
-        lv_obj_set_flag(identify_image, LV_OBJ_FLAG_HIDDEN, !is_identify_mode);
+    bool show_static = is_identify_mode && !lcd_scrolling;
+    bool show_scroll = is_identify_mode && lcd_scrolling;
+    if (show_static == lv_obj_has_flag(identify_image, LV_OBJ_FLAG_HIDDEN)) {
+        if (show_static) lcd_apply_static_text();
+        lv_obj_set_flag(identify_image, LV_OBJ_FLAG_HIDDEN, !show_static);
+    }
+    if (show_scroll == lv_obj_has_flag(scroll_label, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_set_flag(scroll_label, LV_OBJ_FLAG_HIDDEN, !show_scroll);
+        if (!show_scroll) lv_anim_delete(scroll_label, NULL);
+    }
+    if (is_identify_mode != overlay_active) {
+        overlay_active = is_identify_mode;
         lv_obj_set_style_bg_opa(lv_layer_top(), is_identify_mode ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_MAIN);
         lv_obj_set_style_bg_color(lv_layer_top(), is_identify_mode ? lv_color_black() : lv_color_white(), LV_STATE_DEFAULT);
         lv_obj_set_style_text_color(notification_label, is_identify_mode ? lv_color_white() : lv_color_black(), LV_PART_MAIN);
@@ -980,6 +1079,9 @@ esp_err_t screen_start(GlobalState * global_state)
 
             scr_create_overlay();
 
+            if (nvs_config_get_bool(NVS_CONFIG_LCD_SCROLL_ENABLED)) {
+                SYSTEM_MODULE->lcd_scroll_request = true;
+            }
             lv_timer_create(screen_update_cb, SCREEN_UPDATE_MS, NULL);
 
             // Create uptime update timer (runs every 1 second)

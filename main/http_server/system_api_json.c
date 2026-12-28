@@ -71,6 +71,14 @@ static void system_api_add_telemetry(cJSON *root, GlobalState *g) {
     cJSON_AddNumberToObject(root, "asicRegTune", nvs_config_get_bool(NVS_CONFIG_ASIC_REG_TUNE) ? 1 : 0);
     cJSON_AddNumberToObject(root, "asicClkDelayApplied", BM1370_get_clock_delay_ctrl());
     cJSON_AddNumberToObject(root, "asicClkDelay", nvs_config_get_u16(NVS_CONFIG_ASIC_CLK_DELAY));
+    char *lcd_text = nvs_config_get_string(NVS_CONFIG_LCD_TEXT);
+    cJSON_AddStringToObject(root, "lcdText", lcd_text ? lcd_text : "");
+    free(lcd_text);
+    cJSON_AddNumberToObject(root, "lcdFontSize", nvs_config_get_u16(NVS_CONFIG_LCD_FONT_SIZE));
+    char *lcd_scroll_text = nvs_config_get_string(NVS_CONFIG_LCD_SCROLL_TEXT);
+    cJSON_AddStringToObject(root, "lcdScrollText", lcd_scroll_text ? lcd_scroll_text : "");
+    free(lcd_scroll_text);
+    cJSON_AddNumberToObject(root, "lcdScrollEnabled", nvs_config_get_bool(NVS_CONFIG_LCD_SCROLL_ENABLED) ? 1 : 0);
     cJSON_AddNumberToObject(root, "autoShareDiffSuggested", g->SYSTEM_MODULE.auto_share_diff);
     cJSON_AddFloatToObject(root, "tempTrendCPerMin", g->POWER_MANAGEMENT_MODULE.temp_trend_c_min);
     cJSON_AddFloatToObject(root, "tempPredicted10m", g->POWER_MANAGEMENT_MODULE.temp_pred10_c);
