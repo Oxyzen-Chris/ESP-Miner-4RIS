@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { getHttpErrorMessage } from 'src/app/utils/error-handler';
 import { Component, Input, OnInit, OnDestroy, OnChanges, SimpleChanges } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormGroup, FormControl, Validators, ReactiveFormsModule } from '@angular/forms';
 import { ToastrService } from 'ngx-toastr';
 import { forkJoin, startWith, Subject, takeUntil, pairwise, BehaviorSubject, Observable, first } from 'rxjs';
@@ -70,7 +71,7 @@ export class EditComponent implements OnInit, OnDestroy, OnChanges {
     private route: ActivatedRoute,
   ) {
     // Check URL parameter for settings unlock
-    this.route.queryParams.subscribe(params => {
+    this.route.queryParams.pipe(takeUntilDestroyed()).subscribe(params => {
       const urlOcParam = params['oc'] !== undefined;
       if (urlOcParam) {
         // If ?oc is in URL, enable overclock and save to NVS
@@ -94,7 +95,7 @@ export class EditComponent implements OnInit, OnDestroy, OnChanges {
     });
 
     this.displayTimeoutControl = new FormControl();
-    this.displayTimeoutControl.valueChanges.pipe(pairwise()).subscribe(([prev, next]) => {
+    this.displayTimeoutControl.valueChanges.pipe(pairwise(), takeUntilDestroyed()).subscribe(([prev, next]) => {
       if (prev === next) {
         return;
       }
@@ -104,7 +105,7 @@ export class EditComponent implements OnInit, OnDestroy, OnChanges {
     });
 
     this.statsFrequencyControl = new FormControl();
-    this.statsFrequencyControl.valueChanges.pipe(pairwise()).subscribe(([prev, next]) => {
+    this.statsFrequencyControl.valueChanges.pipe(pairwise(), takeUntilDestroyed()).subscribe(([prev, next]) => {
       if (prev === next) {
         return;
       }

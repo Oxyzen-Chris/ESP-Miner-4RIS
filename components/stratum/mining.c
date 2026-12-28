@@ -24,6 +24,10 @@ bool coinbase_template_init(coinbase_template_t *tpl, const char *coinbase_1, co
                             const char *extranonce, size_t extranonce_2_len)
 {
     memset(tpl, 0, sizeof(*tpl));
+    // v3.1.22: reject odd-length hex instead of silently hashing a truncated coinbase
+    if ((strlen(coinbase_1) | strlen(extranonce) | strlen(coinbase_2)) & 1) {
+        return false;
+    }
     size_t len1 = strlen(coinbase_1) / 2;
     size_t len2 = strlen(extranonce) / 2;
     size_t len4 = strlen(coinbase_2) / 2;
@@ -43,7 +47,11 @@ bool coinbase_template_init(coinbase_template_t *tpl, const char *coinbase_1, co
     tpl->en2_len = extranonce_2_len;
     memset(tpl->buf + off, 0, extranonce_2_len);
     off += extranonce_2_len;
-    hex2bin(coinbase_2, tpl->buf + off, tpl->len - off);
+    off += hex2bin(coinbase_2, tpl->buf + off, tpl->len - off);
+    if (off != tpl->len) {
+        coinbase_template_free(tpl);
+        return false;
+    }
     return true;
 }
 
@@ -52,11 +60,15 @@ bool coinbase_template_matches(const coinbase_template_t *tpl, const char *extra
     return tpl->buf && tpl->en2_len == extranonce_2_len && tpl->extranonce && strcmp(tpl->extranonce, extranonce) == 0;
 }
 
-void coinbase_template_hash(const coinbase_template_t *tpl, const char *extranonce_2_hex, uint8_t dest[32])
+bool coinbase_template_hash(const coinbase_template_t *tpl, const char *extranonce_2_hex, uint8_t dest[32])
 {
     // The template buffer is private to the create_jobs task: only the en2 slot changes.
-    hex2bin(extranonce_2_hex, tpl->buf + tpl->en2_offset, tpl->en2_len);
+    if (strlen(extranonce_2_hex) != tpl->en2_len * 2 ||
+        hex2bin(extranonce_2_hex, tpl->buf + tpl->en2_offset, tpl->en2_len) != tpl->en2_len) {
+        return false;
+    }
     double_sha256_bin(tpl->buf, tpl->len, dest);
+    return true;
 }
 
 void coinbase_template_free(coinbase_template_t *tpl)
@@ -66,14 +78,20 @@ void coinbase_template_free(coinbase_template_t *tpl)
     memset(tpl, 0, sizeof(*tpl));
 }
 
-void calculate_coinbase_tx_hash(const char *coinbase_1, const char *coinbase_2, const char *extranonce, const char *extranonce_2, uint8_t dest[32])
+bool calculate_coinbase_tx_hash(const char *coinbase_1, const char *coinbase_2, const char *extranonce, const char *extranonce_2, uint8_t dest[32])
 {
     size_t len1 = strlen(coinbase_1);
     size_t len2 = strlen(extranonce);
     size_t len3 = strlen(extranonce_2);
     size_t len4 = strlen(coinbase_2);
 
+    if ((len1 | len2 | len3 | len4) & 1) {
+        return false;
+    }
     size_t coinbase_tx_bin_len = (len1 + len2 + len3 + len4) / 2;
+    if (coinbase_tx_bin_len == 0) {
+        return false;
+    }
 
     uint8_t coinbase_tx_bin[coinbase_tx_bin_len];
 
@@ -82,11 +100,15 @@ void calculate_coinbase_tx_hash(const char *coinbase_1, const char *coinbase_2, 
     bin_offset += hex2bin(extranonce, coinbase_tx_bin + bin_offset, coinbase_tx_bin_len - bin_offset);
     bin_offset += hex2bin(extranonce_2, coinbase_tx_bin + bin_offset, coinbase_tx_bin_len - bin_offset);
     bin_offset += hex2bin(coinbase_2, coinbase_tx_bin + bin_offset, coinbase_tx_bin_len - bin_offset);
+    if (bin_offset != coinbase_tx_bin_len) {
+        return false;
+    }
 
     double_sha256_bin(coinbase_tx_bin, coinbase_tx_bin_len, dest);
+    return true;
 }
 
-void calculate_coinbase_tx_hash_bin(const uint8_t *prefix, size_t prefix_len,
+bool calculate_coinbase_tx_hash_bin(const uint8_t *prefix, size_t prefix_len,
                                     const uint8_t *extranonce_prefix, size_t ep_len,
                                     const uint8_t *extranonce_2, size_t e2_len,
                                     const uint8_t *suffix, size_t suffix_len,
@@ -94,7 +116,7 @@ void calculate_coinbase_tx_hash_bin(const uint8_t *prefix, size_t prefix_len,
 {
     size_t total_len = prefix_len + ep_len + e2_len + suffix_len;
     uint8_t *buf = malloc(total_len);
-    if (!buf) return;
+    if (!buf) return false;
 
     size_t offset = 0;
     memcpy(buf + offset, prefix, prefix_len);   offset += prefix_len;
@@ -104,6 +126,7 @@ void calculate_coinbase_tx_hash_bin(const uint8_t *prefix, size_t prefix_len,
 
     double_sha256_bin(buf, total_len, dest);
     free(buf);
+    return true;
 }
 
 void calculate_merkle_root_hash(const uint8_t coinbase_tx_hash[32], const uint8_t merkle_branches[][32], const int num_merkle_branches, uint8_t dest[32])

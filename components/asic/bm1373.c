@@ -518,6 +518,8 @@ task_result * BM1373_process_work(GlobalState * GLOBAL_STATE)
     uint32_t version_bits = (ntohs(asic_result.job.version) << 13);
 
     if (GLOBAL_STATE->valid_jobs[job_id] == 0) {
+        GLOBAL_STATE->SYSTEM_MODULE.asic_job_results++;
+        GLOBAL_STATE->SYSTEM_MODULE.invalid_job_results++;
         ESP_LOGW(TAG, "Invalid job nonce found, 0x%02X", job_id);
         return NULL;
     }

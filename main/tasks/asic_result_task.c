@@ -85,6 +85,7 @@ void ASIC_result_task(void *pvParameters)
         }
 
         uint8_t job_id = asic_result->job_id;
+        GLOBAL_STATE->SYSTEM_MODULE.asic_job_results++;
 
         // Snapshot the job while holding the lock. The shared slot
         // (ASIC_TASK_MODULE.active_jobs[job_id]) can be freed and reused by
@@ -97,6 +98,7 @@ void ASIC_result_task(void *pvParameters)
         if (!valid)
         {
             pthread_mutex_unlock(&GLOBAL_STATE->valid_jobs_lock);
+            GLOBAL_STATE->SYSTEM_MODULE.invalid_job_results++;
             ESP_LOGW(TAG, "Invalid job nonce found, 0x%02X", job_id);
             continue;
         }
@@ -116,6 +118,10 @@ void ASIC_result_task(void *pvParameters)
         if (GLOBAL_STATE->SELF_TEST_MODULE.is_active) {
             self_test_record_nonce(GLOBAL_STATE, nonce_diff);
             continue;
+        }
+
+        if (nonce_diff < GLOBAL_STATE->DEVICE_CONFIG.family.asic.difficulty) {
+            GLOBAL_STATE->SYSTEM_MODULE.low_diff_results++;
         }
 
         uint32_t version_bits = asic_result->rolled_version ^ active_job->version;
@@ -138,7 +144,11 @@ void ASIC_result_task(void *pvParameters)
                     // The pool prepends its extranonce_prefix separately.
                     uint8_t en2_len = conn->extranonce_size;
                     uint8_t extranonce_2[32];
-                    hex2bin(active_job->extranonce2, extranonce_2, en2_len);
+                    if (en2_len == 0 || en2_len > sizeof(extranonce_2) ||
+                        hex2bin(active_job->extranonce2, extranonce_2, en2_len) != en2_len) {
+                        ESP_LOGE(TAG, "Bad SV2 extranonce_2 (%u bytes), share not submitted", (unsigned) en2_len);
+                        continue;
+                    }
                     ret = stratum_v2_submit_share_extended(GLOBAL_STATE, sv2_job_id,
                                                            asic_result->nonce,
                                                            active_job->ntime,

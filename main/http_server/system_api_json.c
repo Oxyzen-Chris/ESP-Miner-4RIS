@@ -67,6 +67,8 @@ static void system_api_add_telemetry(cJSON *root, GlobalState *g) {
     cJSON_AddNumberToObject(root, "autotuneState", g->POWER_MANAGEMENT_MODULE.autotune_state);
     cJSON_AddNumberToObject(root, "autotuneMaxFreq", nvs_config_get_u16(NVS_CONFIG_AUTOTUNE_MAX_FREQ));
     cJSON_AddNumberToObject(root, "autotuneMaxJthX10", nvs_config_get_u16(NVS_CONFIG_AUTOTUNE_MAX_JTH10));
+    cJSON_AddNumberToObject(root, "autotuneHunt", nvs_config_get_bool(NVS_CONFIG_AUTOTUNE_HUNT) ? 1 : 0);
+    cJSON_AddNumberToObject(root, "autotuneHuntMaxFreq", nvs_config_get_u16(NVS_CONFIG_AUTOTUNE_HUNT_MAX_FREQ));
     cJSON_AddNumberToObject(root, "autoShareDiff", nvs_config_get_bool(NVS_CONFIG_AUTO_SHARE_DIFF) ? 1 : 0);
     cJSON_AddNumberToObject(root, "asicRegTune", nvs_config_get_bool(NVS_CONFIG_ASIC_REG_TUNE) ? 1 : 0);
     cJSON_AddNumberToObject(root, "asicClkDelayApplied", BM1370_get_clock_delay_ctrl());
@@ -94,6 +96,9 @@ static void system_api_add_telemetry(cJSON *root, GlobalState *g) {
         cJSON_AddNumberToObject(root, "autotuneReasonCode", g->POWER_MANAGEMENT_MODULE.autotune_reason_code);
     }
     cJSON_AddNumberToObject(root, "duplicateSharesAvoided", g->SYSTEM_MODULE.duplicate_shares_avoided);
+    cJSON_AddNumberToObject(root, "asicJobResults", g->SYSTEM_MODULE.asic_job_results);
+    cJSON_AddNumberToObject(root, "invalidJobResults", g->SYSTEM_MODULE.invalid_job_results);
+    cJSON_AddNumberToObject(root, "lowDiffResults", g->SYSTEM_MODULE.low_diff_results);
     {
         uint32_t ev_t[POOL_EVENTS_MAX];
         uint8_t ev_type[POOL_EVENTS_MAX];

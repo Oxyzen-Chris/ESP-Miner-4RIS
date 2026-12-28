@@ -49,14 +49,14 @@ typedef struct {
 
 bool coinbase_template_init(coinbase_template_t *tpl, const char *coinbase_1, const char *coinbase_2,
                             const char *extranonce, size_t extranonce_2_len);
-void coinbase_template_hash(const coinbase_template_t *tpl, const char *extranonce_2_hex, uint8_t dest[32]);
+bool coinbase_template_hash(const coinbase_template_t *tpl, const char *extranonce_2_hex, uint8_t dest[32]);
 bool coinbase_template_matches(const coinbase_template_t *tpl, const char *extranonce, size_t extranonce_2_len);
 void coinbase_template_free(coinbase_template_t *tpl);
 
-void calculate_coinbase_tx_hash(const char *coinbase_1, const char *coinbase_2,
+bool calculate_coinbase_tx_hash(const char *coinbase_1, const char *coinbase_2,
                                 const char *extranonce, const char *extranonce_2, uint8_t dest[32]);
 
-void calculate_coinbase_tx_hash_bin(const uint8_t *prefix, size_t prefix_len,
+bool calculate_coinbase_tx_hash_bin(const uint8_t *prefix, size_t prefix_len,
                                     const uint8_t *extranonce_prefix, size_t ep_len,
                                     const uint8_t *extranonce_2, size_t e2_len,
                                     const uint8_t *suffix, size_t suffix_len,

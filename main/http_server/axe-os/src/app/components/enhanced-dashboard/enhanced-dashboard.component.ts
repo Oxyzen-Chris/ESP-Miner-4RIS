@@ -106,6 +106,49 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
     return this.info?.asicClkDelayApplied ?? 16;
   }
 
+  // v3.1.22: block odds are proportional to hashrate only (best diff is not progress)
+  get blockOdds(): { meanYears: number; day: number; month: number; year: number; netShare: number } | null {
+    const hr = (this.info?.hashRate ?? 0) * 1e9;
+    const d = this.info?.networkDifficulty ?? 0;
+    if (hr <= 0 || d <= 0) return null;
+    const meanS = (d * 4294967296) / hr;
+    const p = (s: number) => -Math.expm1(-s / meanS);
+    return {
+      meanYears: meanS / 31557600,
+      day: p(86400) * 100,
+      month: p(2629800) * 100,
+      year: p(31557600) * 100,
+      netShare: (hr / ((d * 4294967296) / 600)) * 1e9
+    };
+  }
+
+  get yearsLabel(): string {
+    return this.i18n.locale.startsWith('en') ? 'years' : this.i18n.locale.startsWith('fr') ? 'ans' : this.i18n.locale.startsWith('es') ? 'años' : 'anos';
+  }
+
+  oneIn(pct: number): string {
+    return pct > 0 ? Math.round(100 / pct).toLocaleString(this.i18n.locale) : '-';
+  }
+
+  onHuntChange(value: string) {
+    this.systemService.updateSystem('', { autotuneHunt: Number(value) }).subscribe({
+      next: () => this.toastr.success(Number(value) === 1 ? 'Block hunt mode enabled' : 'Block hunt mode disabled'),
+      error: () => this.toastr.error('Failed to save the block hunt mode')
+    });
+  }
+
+  onHuntMaxChange(value: string) {
+    const f = Math.round(Number(value));
+    if (!Number.isFinite(f) || f < 690 || f > 800) {
+      this.toastr.error('Hunt ceiling must be between 690 and 800 MHz');
+      return;
+    }
+    this.systemService.updateSystem('', { autotuneHuntMaxFreq: f }).subscribe({
+      next: () => this.toastr.success('Hunt ceiling saved'),
+      error: () => this.toastr.error('Failed to save the hunt ceiling')
+    });
+  }
+
   onPoolChange(value: string) {
     this.systemService.updateSystem('', { useFallbackStratum: Number(value) }).subscribe({
       next: () => {
@@ -493,9 +536,11 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
 
   private restoreHistory() {
     try {
-      const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]') as Point[];
+      const raw: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
       const cutoff = Date.now() - MAX_RANGE_H * 3600_000;
-      this.history = raw.filter(p => p && p.t >= cutoff);
+      this.history = Array.isArray(raw)
+        ? (raw as Point[]).filter(p => p && typeof p === 'object' && typeof p.t === 'number' && typeof p.hr === 'number' && p.t >= cutoff)
+        : [];
     } catch {
       this.history = [];
     }

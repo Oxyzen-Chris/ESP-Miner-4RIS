@@ -14,13 +14,18 @@ typedef struct
     pthread_mutex_t lock;
     pthread_cond_t not_empty;
     pthread_cond_t not_full;
-    void (*free_fn)(void *); // Protocol-specific free function for queue items
+    void (*free_fn)(void *); // Protocol-specific free function for queue items (captured per item at enqueue)
+    void (*item_free_fn[QUEUE_SIZE])(void *);
 } work_queue;
+
+typedef void (*queue_free_fn_t)(void *);
 
 void queue_init(work_queue *queue);
 void queue_enqueue(work_queue *queue, void *new_work);
 void *queue_dequeue(work_queue *queue);
 void *queue_dequeue_timeout(work_queue *queue, int timeout_ms);
+// Same as queue_dequeue_timeout, also returns the destructor matching the item (protocol at enqueue time)
+void *queue_dequeue_timeout_fn(work_queue *queue, int timeout_ms, queue_free_fn_t *free_fn_out);
 void queue_clear(work_queue *queue);
 
 #endif // WORK_QUEUE_H

@@ -452,6 +452,12 @@ components:
         autotuneMaxJthX10:
           type: number
           description: Autotune efficiency limit in tenths of J/TH (per device)
+        autotuneHunt:
+          type: number
+          description: 1 = block hunt mode (hashrate first, J/TH limit ignored, wider soft limits, ceiling autotuneHuntMaxFreq)
+        autotuneHuntMaxFreq:
+          type: number
+          description: Frequency ceiling in MHz used by the block hunt mode (690-800)
         asicRegTune:
           type: number
           description: 1 = experimental ASIC register profile enabled (applied at ASIC init, needs a restart)
@@ -503,6 +509,15 @@ components:
         duplicateSharesAvoided:
           type: number
           description: Duplicate ASIC results filtered before submission
+        asicJobResults:
+          type: number
+          description: Nonce results received from the ASIC since boot
+        invalidJobResults:
+          type: number
+          description: ASIC results dropped because their job slot was no longer valid (stale or cleared job)
+        lowDiffResults:
+          type: number
+          description: ASIC results hashing below the ASIC difficulty (job slot reused or hardware error)
         poolEvents:
           type: array
           description: Pool connection timeline (uptime seconds, event type 1 connect primary, 2 connect fallback, 3 switch to fallback, 4 switch to primary, 5 paused, 6 resumed, 7 fallback failed)

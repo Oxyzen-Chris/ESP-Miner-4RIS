@@ -10,6 +10,9 @@ void queue_init(work_queue *queue)
     queue->tail = 0;
     queue->count = 0;
     queue->free_fn = NULL;
+    for (int i = 0; i < QUEUE_SIZE; i++) {
+        queue->item_free_fn[i] = NULL;
+    }
     pthread_mutex_init(&queue->lock, NULL);
     pthread_cond_init(&queue->not_empty, NULL);
     pthread_cond_init(&queue->not_full, NULL);
@@ -25,6 +28,7 @@ void queue_enqueue(work_queue *queue, void *new_work)
     }
 
     queue->buffer[queue->tail] = new_work;
+    queue->item_free_fn[queue->tail] = queue->free_fn;
     queue->tail = (queue->tail + 1) % QUEUE_SIZE;
     queue->count++;
 
@@ -52,6 +56,11 @@ void *queue_dequeue(work_queue *queue)
 }
 
 void *queue_dequeue_timeout(work_queue *queue, int timeout_ms)
+{
+    return queue_dequeue_timeout_fn(queue, timeout_ms, NULL);
+}
+
+void *queue_dequeue_timeout_fn(work_queue *queue, int timeout_ms, queue_free_fn_t *free_fn_out)
 {
     // A negative timeout (caller subtracted more elapsed time than the interval) would
     // produce an invalid timespec and make pthread_cond_timedwait fail with EINVAL
@@ -84,6 +93,9 @@ void *queue_dequeue_timeout(work_queue *queue, int timeout_ms)
     }
 
     void *next_work = queue->buffer[queue->head];
+    if (free_fn_out) {
+        *free_fn_out = queue->item_free_fn[queue->head];
+    }
     queue->head = (queue->head + 1) % QUEUE_SIZE;
     queue->count--;
 
@@ -100,8 +112,8 @@ void queue_clear(work_queue *queue)
     while (queue->count > 0)
     {
         void *next_work = queue->buffer[queue->head];
-        if (queue->free_fn) {
-            queue->free_fn(next_work);
+        if (queue->item_free_fn[queue->head]) {
+            queue->item_free_fn[queue->head](next_work);
         } else {
             free(next_work);
         }

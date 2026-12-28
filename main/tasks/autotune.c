@@ -16,12 +16,13 @@ static const char * TAG = "autotune";
 // Search bounds (never exceeded unless the user already configured higher values)
 #define AT_F_MIN_MHZ        400.0f
 #define AT_F_MAX_MHZ        690.0f   // hardware maximum; the per-device ceiling is the NVS key at_fmax (v3.1.6)
+#define AT_F_HUNT_MAX_MHZ   800.0f   // v3.1.22: block hunt mode ceiling (NVS at_hfmax, 690..800)
 #define AT_V_MAX_MV         1200
 #define AT_FAST_STEP_MHZ    10.0f    // v3.1.5: bigger step while far from the ceiling
 #define AT_FAST_MARGIN_MHZ  20.0f    // use the big step only if at least this far below the ceiling
 #define AT_RETUNE_US        (6LL * 3600 * 1000000) // v3.1.5: re-run the voltage descent every 6 h at the ceiling
 #define AT_MAP_F0           400      // voltage memory: 5 MHz slots from 400 MHz
-#define AT_MAP_N            61
+#define AT_MAP_N            81       // 400..800 MHz
 #define AT_V_MIN_MV         1000     // v3.1.4: undervolt floor
 #define AT_DESC_ERR_PCT     1.0f     // v3.1.4: keep lowering voltage while errors stay below this
 #define AT_STEP_MHZ         5.0f
@@ -38,6 +39,12 @@ static const char * TAG = "autotune";
 #define AT_SOFT_VR_TEMP_C   80.0f
 #define AT_SOFT_POWER_W     24.0f
 #define AT_MAX_JTH_DEFAULT  17.5f   // overridden per device by the NVS key at_jth10 (tenths of J/TH)
+
+// v3.1.22: block hunt mode, hashrate first: J/TH ignored, wider soft limits, same hard temperatures
+#define AT_HUNT_SOFT_TEMP_C     60.0f
+#define AT_HUNT_SOFT_VR_TEMP_C  82.0f
+#define AT_HUNT_SOFT_POWER_W    28.0f
+#define AT_HUNT_HARD_POWER_W    30.0f
 
 // Stability criteria, averaged over a window
 #define AT_ERR_OK_PCT       1.8f    // below: stable, may climb
@@ -71,6 +78,8 @@ static struct {
     float last_step;
     bool vmap_loaded, vmap_dirty, vfail_dirty;
     uint16_t fmax_cfg;
+    bool hunt;
+    uint16_t hunt_fmax_cfg;
     uint16_t desc_start_v;
     float base_f;
     uint16_t base_v;
@@ -89,6 +98,11 @@ static struct {
     double dom_sum[AT_MAX_DOMAINS];
     uint32_t dom_n;
 } s;
+
+static float soft_temp(void)  { return s.hunt ? AT_HUNT_SOFT_TEMP_C : AT_SOFT_TEMP_C; }
+static float soft_vr(void)    { return s.hunt ? AT_HUNT_SOFT_VR_TEMP_C : AT_SOFT_VR_TEMP_C; }
+static float soft_power(void) { return s.hunt ? AT_HUNT_SOFT_POWER_W : AT_SOFT_POWER_W; }
+static float hard_power(void) { return s.hunt ? AT_HUNT_HARD_POWER_W : AT_HARD_POWER_W; }
 
 static uint32_t comm_errors(void)
 {
@@ -256,8 +270,21 @@ static void start(GlobalState * g, int64_t now)
     PowerManagementModule * pm = &g->POWER_MANAGEMENT_MODULE;
     s.f = s.lkg_f = s.base_f = nvs_config_get_float(NVS_CONFIG_ASIC_FREQUENCY);
     s.v = s.lkg_v = s.base_v = nvs_config_get_u16(NVS_CONFIG_ASIC_VOLTAGE);
+    bool was_hunt = s.init && s.hunt;
     s.fmax_cfg = nvs_config_get_u16(NVS_CONFIG_AUTOTUNE_MAX_FREQ);
+    s.hunt = nvs_config_get_bool(NVS_CONFIG_AUTOTUNE_HUNT);
+    s.hunt_fmax_cfg = nvs_config_get_u16(NVS_CONFIG_AUTOTUNE_HUNT_MAX_FREQ);
     float fmax = s.fmax_cfg > AT_F_MAX_MHZ ? AT_F_MAX_MHZ : (float) s.fmax_cfg;
+    if (s.hunt) fmax = s.hunt_fmax_cfg > AT_F_HUNT_MAX_MHZ ? AT_F_HUNT_MAX_MHZ : (float) s.hunt_fmax_cfg;
+    vmap_load();
+    if (was_hunt && s.f > fmax) {
+        // Leaving (or lowering) hunt mode: return to the normal ceiling instead of keeping the hunt point
+        uint16_t mv = vmap_get(fmax);
+        s.f = s.lkg_f = fmax;
+        if (mv) s.v = s.lkg_v = mv;
+        persist_lkg();
+        ESP_LOGI(TAG, "Hunt ceiling left: back to %.0f MHz / %u mV", s.f, s.v);
+    }
     s.ceil_f = s.f > fmax ? s.f : fmax;
     if (pm->overheat_events != s.overheat_events) {
         s.ceil_f = s.f; // never climb again after an overheat recovery
@@ -269,12 +296,11 @@ static void start(GlobalState * g, int64_t now)
     s.desc_start_v = s.v;
     s.t_desc_us = now;
     s.last_step = AT_STEP_MHZ;
-    vmap_load();
     s.init = true;
     pm->domain_balance = 1.0f;
     pm->weak_domain = -1;
     set_state(g, AUTOTUNE_SETTLING, now);
-    ESP_LOGI(TAG, "Start from %.0f MHz / %u mV (ceiling %.0f MHz)", s.f, s.v, s.ceil_f);
+    ESP_LOGI(TAG, "Start from %.0f MHz / %u mV (ceiling %.0f MHz%s)", s.f, s.v, s.ceil_f, s.hunt ? ", block hunt mode" : "");
 }
 
 static void set_action(GlobalState * g, autotune_reason_t reason, const char * action)
@@ -328,13 +354,13 @@ static void evaluate(GlobalState * g, int64_t now)
         pm->domain_balance = balance;
         pm->weak_domain = (int8_t) weak;
     }
-    bool thermal_rising = pm->temp_trend_c_min > AT_TREND_BLOCK && pm->temp_pred10_c > AT_SOFT_TEMP_C;
+    bool thermal_rising = pm->temp_trend_c_min > AT_TREND_BLOCK && pm->temp_pred10_c > soft_temp();
     // v3.1.21: voltage-related instability (errors, ratio, domains) is handled with voltage;
     // isolated UART errors are a link issue: a few are tolerated, more trigger a frequency back-off only.
     bool volt_unstable = err > AT_ERR_HI_PCT || ratio < AT_RATIO_MIN || (s.dom_n >= 30 && balance < AT_DOMAIN_MIN);
     bool comm_unstable = comm > AT_COMM_MAX;
     bool unstable = volt_unstable || comm_unstable;
-    bool soft_block = s.temp_max > AT_SOFT_TEMP_C || s.vr_max > AT_SOFT_VR_TEMP_C || power > AT_SOFT_POWER_W || jth > jth_max || thermal_rising;
+    bool soft_block = s.temp_max > soft_temp() || s.vr_max > soft_vr() || power > soft_power() || (!s.hunt && jth > jth_max) || thermal_rising;
     bool v_room = s.v_raises < AT_MAX_V_RAISES && s.v + AT_STEP_MV <= (s.base_v > AT_V_MAX_MV ? s.base_v : AT_V_MAX_MV);
 
     const float win_f = s.f;
@@ -354,7 +380,7 @@ static void evaluate(GlobalState * g, int64_t now)
     } else if (unstable) {
         reason = AT_REASON_UNSTABLE;
         end_descent(now);
-        if (v_room && power < AT_SOFT_POWER_W && s.temp_max < AT_SOFT_TEMP_C) {
+        if (v_room && power < soft_power() && s.temp_max < soft_temp()) {
             s.v += AT_STEP_MV;
             s.v_raises++;
             action = "unstable -> voltage +10 mV";
@@ -500,7 +526,9 @@ bool autotune_update(GlobalState * g, bool mining_active, uint16_t * voltage_mv,
 
     if (!s.init || nvs_config_get_float(NVS_CONFIG_ASIC_FREQUENCY) != s.base_f ||
         nvs_config_get_u16(NVS_CONFIG_ASIC_VOLTAGE) != s.base_v || pm->overheat_events != s.overheat_events ||
-        nvs_config_get_u16(NVS_CONFIG_AUTOTUNE_MAX_FREQ) != s.fmax_cfg) {
+        nvs_config_get_u16(NVS_CONFIG_AUTOTUNE_MAX_FREQ) != s.fmax_cfg ||
+        nvs_config_get_bool(NVS_CONFIG_AUTOTUNE_HUNT) != s.hunt ||
+        nvs_config_get_u16(NVS_CONFIG_AUTOTUNE_HUNT_MAX_FREQ) != s.hunt_fmax_cfg) {
         start(g, now);
     }
 
@@ -520,7 +548,7 @@ bool autotune_update(GlobalState * g, bool mining_active, uint16_t * voltage_mv,
     s.was_active = true;
 
     float temp = pm->chip_temp_avg > pm->chip_temp2_avg ? pm->chip_temp_avg : pm->chip_temp2_avg;
-    bool hard = temp >= AT_HARD_TEMP_C || pm->vr_temp >= AT_HARD_VR_TEMP_C || pm->power >= AT_HARD_POWER_W;
+    bool hard = temp >= AT_HARD_TEMP_C || pm->vr_temp >= AT_HARD_VR_TEMP_C || pm->power >= hard_power();
 
     thermal_update(pm, temp, now);
     bool predicted_hot = pm->temp_trend_c_min > 0.10f && pm->temp_pred10_c >= AT_HARD_TEMP_C - 1.0f &&

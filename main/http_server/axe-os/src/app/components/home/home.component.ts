@@ -1,5 +1,5 @@
 import { Component, OnInit, ViewChild, Input, OnDestroy, ElementRef, HostListener, effect, NgZone, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
-import { map, Observable, shareReplay, Subscription, switchMap, tap, first, Subject, takeUntil, BehaviorSubject, filter, combineLatest, catchError, of, startWith } from 'rxjs';
+import { map, Observable, shareReplay, Subscription, switchMap, tap, first, Subject, takeUntil, BehaviorSubject, filter, combineLatest, catchError, of, startWith, debounceTime, distinctUntilChanged } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { getHttpErrorMessage } from 'src/app/utils/error-handler';
 import { isFrequencyLow } from 'src/app/utils/common-functions';
@@ -280,22 +280,32 @@ export class HomeComponent implements OnInit, OnDestroy {
         // Migration from old strings
         if (stored.chartY1Data) parsedConfig.chartY1Unit = 'hashrate';
         if (stored.chartY2Data) parsedConfig.chartY2Unit = 'temperature';
-        if (stored.chartY1Unit) parsedConfig.chartY1Unit = stored.chartY1Unit;
-        if (stored.chartY2Unit) parsedConfig.chartY2Unit = stored.chartY2Unit;
+        if (typeof stored?.chartY1Unit === 'string') parsedConfig.chartY1Unit = stored.chartY1Unit;
+        if (typeof stored?.chartY2Unit === 'string') parsedConfig.chartY2Unit = stored.chartY2Unit;
       } catch (e) { }
     }
 
     let hiddenSensors = this.storageService.getItem(HOME_CHART_HIDDEN_SENSORS);
     if (hiddenSensors !== null) {
       try {
-        this.chartHiddenSensors = JSON.parse(hiddenSensors);
+        const parsed = JSON.parse(hiddenSensors);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          this.chartHiddenSensors = Object.fromEntries(
+            Object.entries(parsed).filter(([, v]) => typeof v === 'boolean')
+          ) as Record<string, boolean>;
+        }
       } catch (e) { }
     }
 
     this.form = this.fb.group(parsedConfig);
 
-    this.form.valueChanges.subscribe(() => {
-      this.storageService.setItem(HOME_CHART_DATA_SOURCES, JSON.stringify(this.form.getRawValue()));
+    this.form.valueChanges.pipe(
+      debounceTime(300),
+      map(() => JSON.stringify(this.form.getRawValue())),
+      distinctUntilChanged(),
+      takeUntil(this.destroy$)
+    ).subscribe(raw => {
+      this.storageService.setItem(HOME_CHART_DATA_SOURCES, raw);
       this.loadPreviousData();
     });
 

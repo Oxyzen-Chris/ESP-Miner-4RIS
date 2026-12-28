@@ -1,7 +1,10 @@
 import { Component, ElementRef, Input, NgZone, OnChanges, OnDestroy, SimpleChanges, ViewChild } from '@angular/core';
-import { Chart, registerables } from 'chart.js';
+import {
+  CategoryScale, Chart, Filler, Legend, LineController, LineElement, LinearScale, PointElement, TimeScale, Title, Tooltip
+} from 'chart.js';
 
-Chart.register(...registerables);
+// Only what the app uses (line charts on linear/time scales): smaller bundle than all registerables
+Chart.register(LineController, LineElement, PointElement, LinearScale, TimeScale, CategoryScale, Filler, Legend, Tooltip, Title);
 
 @Component({
   selector: 'app-chart',

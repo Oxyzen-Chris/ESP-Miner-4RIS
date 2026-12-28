@@ -26,12 +26,11 @@ export class ScoreboardComponent implements OnInit, OnDestroy {
     private loadingService: LoadingService,
     private localStorageService: LocalStorageService,
   ) {
-    const storedSorting = this.localStorageService.getObject(SWARM_SORTING) ?? {
-      sortField: 'rank',
-      sortDirection: 'asc'
-    };
-    this.sortField = storedSorting.sortField;
-    this.sortDirection = storedSorting.sortDirection;
+    const storedSorting = this.localStorageService.getObject(SWARM_SORTING);
+    const validSorting = storedSorting && typeof storedSorting.sortField === 'string' &&
+      (storedSorting.sortDirection === 'asc' || storedSorting.sortDirection === 'desc');
+    this.sortField = validSorting ? storedSorting.sortField : 'rank';
+    this.sortDirection = validSorting ? storedSorting.sortDirection : 'asc';
 
     this.scoreboard$ = merge(timer(0, 5000), this.refresh$).pipe(
       switchMap(() => this.systemService.getScoreboard().pipe(

@@ -155,7 +155,8 @@ void create_jobs_task(void *pvParameters)
         }
 
         uint64_t start_time = esp_timer_get_time();
-        void *new_work = queue_dequeue_timeout(&GLOBAL_STATE->stratum_queue, timeout_ms);
+        queue_free_fn_t new_work_free = NULL;
+        void *new_work = queue_dequeue_timeout_fn(&GLOBAL_STATE->stratum_queue, timeout_ms, &new_work_free);
         timeout_ms -= (esp_timer_get_time() - start_time) / 1000;
 
         if (new_work != NULL) {
@@ -168,11 +169,14 @@ void create_jobs_task(void *pvParameters)
             if (active_protocol != current_work_protocol) {
                 // Protocol switched during our blocking dequeue.
                 // The dequeued item may be from either the old or new protocol —
-                // we cannot safely determine which type it is, so discard it.
-                // free() is safe for both sv2_job_t (flat) and mining_notify (malloc'd;
-                // internal strings leak but this is a rare protocol-switch event).
+                // we cannot safely determine which type it is, so discard it with the
+                // destructor captured when it was enqueued (v3.1.22: no more leak).
                 ESP_LOGW(TAG, "Protocol switch detected during dequeue, discarding stale item");
-                free(new_work);
+                if (new_work_free) {
+                    new_work_free(new_work);
+                } else {
+                    free(new_work);
+                }
                 current_work_protocol = active_protocol;
                 timeout_ms = ASIC_get_asic_job_frequency_ms(GLOBAL_STATE);
                 continue;
@@ -316,11 +320,16 @@ static void generate_work(GlobalState *GLOBAL_STATE, mining_notify *notification
         s_coinbase_tpl_valid = coinbase_template_init(&s_coinbase_tpl, notification->coinbase_1, notification->coinbase_2,
                                                       GLOBAL_STATE->extranonce_str, GLOBAL_STATE->extranonce_2_len);
     }
+    bool coinbase_ok;
     if (s_coinbase_tpl_valid) {
-        coinbase_template_hash(&s_coinbase_tpl, extranonce_2_str, coinbase_tx_hash);
+        coinbase_ok = coinbase_template_hash(&s_coinbase_tpl, extranonce_2_str, coinbase_tx_hash);
     } else {
-        // Out of memory: fall back to the one-shot path
-        calculate_coinbase_tx_hash(notification->coinbase_1, notification->coinbase_2, GLOBAL_STATE->extranonce_str, extranonce_2_str, coinbase_tx_hash);
+        // Out of memory or malformed template: fall back to the one-shot path
+        coinbase_ok = calculate_coinbase_tx_hash(notification->coinbase_1, notification->coinbase_2, GLOBAL_STATE->extranonce_str, extranonce_2_str, coinbase_tx_hash);
+    }
+    if (!coinbase_ok) {
+        ESP_LOGE(TAG, "Malformed coinbase/extranonce for job %s, skipping", notification->job_id);
+        return;
     }
 
     uint8_t merkle_root[32];
@@ -455,12 +464,18 @@ static void generate_work_sv2_ext(GlobalState *GLOBAL_STATE, sv2_ext_job_t *ext_
 
     // Compute coinbase tx hash: prefix + extranonce_prefix + extranonce_2 + suffix
     uint8_t coinbase_tx_hash[32];
-    calculate_coinbase_tx_hash_bin(
+    bool coinbase_ok = calculate_coinbase_tx_hash_bin(
         ext_job->coinbase_prefix, ext_job->coinbase_prefix_len,
         conn->extranonce_prefix, conn->extranonce_prefix_len,
         extranonce_2, extranonce_2_len,
         ext_job->coinbase_suffix, ext_job->coinbase_suffix_len,
         coinbase_tx_hash);
+
+    if (!coinbase_ok) {
+        ESP_LOGE(TAG, "Out of memory computing the SV2 coinbase hash, skipping job");
+        free(next_job);
+        return;
+    }
 
     // Compute merkle root
     uint8_t merkle_root[32];

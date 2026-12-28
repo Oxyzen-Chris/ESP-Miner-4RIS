@@ -22,6 +22,7 @@
       <div class="value">{{ i.sharesAccepted | number }} <small class="bad-text">/ {{ i.sharesRejected | number }} rej.</small></div>
       <div class="sub">Rejected {{ rejectedPct | number:'1.2-2' }}% · Pool diff {{ diff(i.poolDifficulty) }}</div>
       <div class="sub"><span>Duplicates blocked</span><b class="bad-text" style="margin-left:.3rem" data-no-i18n>{{ i.duplicateSharesAvoided ?? 0 }}</b></div>
+      <div class="sub"><span>Stale job results</span><b [class.bad-text]="(i.invalidJobResults ?? 0) > 0" style="margin-left:.3rem" data-no-i18n>{{ i.invalidJobResults ?? 0 }} / {{ (i.asicJobResults ?? 0) | number }}</b></div>
     </div>
     <div class="card">
       <div class="label"><i class="pi pi-gauge"></i> Efficiency</div>
@@ -175,6 +176,33 @@
       <div class="kv"><span>Target</span><b>{{ i.targetFrequency ?? i.frequency }} MHz → ceiling {{ i.autotuneMaxFreq ?? '-' }} MHz</b></div>
       <div class="kv"><span>Window errors</span><b>{{ (i.autotuneErrorPct ?? 0) | number:'1.2-2' }}%</b></div>
       <div class="kv"><span>Window J/TH</span><b>{{ (i.autotuneJth ?? 0) | number:'1.1-1' }}</b></div>
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-box"></i> Block chances</div>
+      @if (blockOdds; as o) {
+        <div class="kv"><span>Average time per block</span><b data-no-i18n>{{ o.meanYears | number:'1.0-0' }} {{ yearsLabel }}</b></div>
+        <div class="kv"><span>Chance per day</span><b data-no-i18n>1 / {{ oneIn(o.day) }}</b></div>
+        <div class="kv"><span>Chance per month</span><b data-no-i18n>{{ o.month | number:'1.5-5' }}%</b></div>
+        <div class="kv"><span>Chance per year</span><b data-no-i18n>{{ o.year | number:'1.4-4' }}%</b></div>
+        <div class="kv"><span>Share of the network</span><b data-no-i18n>{{ o.netShare | number:'1.2-2' }} ppb</b></div>
+        <div class="sub">Only hashrate raises the odds. Best difficulty is not progress toward a block.</div>
+      } @else {
+        <div class="sub">Waiting for hashrate and network difficulty</div>
+      }
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-bolt"></i> Block hunt mode</div>
+      <div class="kv"><span>Status</span><b [class.bad-text]="i.autotuneHunt === 1">{{ i.autotuneHunt === 1 ? 'Enabled' : 'Disabled' }}</b></div>
+      <select class="reg-select" (change)="onHuntChange($any($event.target).value)">
+        <option value="0" [selected]="i.autotuneHunt !== 1">Disable</option>
+        <option value="1" [selected]="i.autotuneHunt === 1">Enable</option>
+      </select>
+      <div class="kv"><span>Hunt ceiling</span>
+        <input class="reg-select" type="number" min="690" max="800" step="5" style="width:5.5rem" [value]="i.autotuneHuntMaxFreq ?? 750" (change)="onHuntMaxChange($any($event.target).value)" data-no-i18n> MHz
+      </div>
+      <div class="sub">Hashrate first: J/TH limit ignored, soft limits 60 °C / VR 82 °C / 28 W, hard limits unchanged (64 °C, VR 88 °C). More heat, power and wear. Requires autotune.</div>
     </div>
 
     <div class="card">

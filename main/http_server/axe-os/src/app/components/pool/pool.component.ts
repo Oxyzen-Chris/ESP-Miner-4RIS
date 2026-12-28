@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { getHttpErrorMessage } from 'src/app/utils/error-handler';
-import { Component, Input, OnInit } from '@angular/core';
+import { Component, DestroyRef, Input, OnInit, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormGroup, FormArray, Validators, ValidatorFn, ValidationErrors, AbstractControl } from '@angular/forms';
 import { ToastrService } from 'ngx-toastr';
 import { LoadingService } from 'src/app/services/loading.service';
@@ -66,6 +67,7 @@ export class PoolComponent implements OnInit {
   public asicModel: string = '';
 
   @Input() uri = '';
+  private destroyRef = inject(DestroyRef);
 
   constructor(
     private fb: FormBuilder,
@@ -170,11 +172,11 @@ export class PoolComponent implements OnInit {
         this.previousSec = info.secondaryPoolIndex;
 
         this.updatePoolDropdownOptions();
-        this.poolsArray.valueChanges.subscribe(() => {
+        this.poolsArray.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
           this.updatePoolDropdownOptions();
         });
 
-        this.form.get('primaryPoolIndex')?.valueChanges.subscribe(primVal => {
+        this.form.get('primaryPoolIndex')?.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(primVal => {
           const secVal = this.form.get('secondaryPoolIndex')?.value;
           if (primVal === secVal) {
             this.form.get('secondaryPoolIndex')?.setValue(this.previousPrim, { emitEvent: false });
@@ -183,7 +185,7 @@ export class PoolComponent implements OnInit {
           this.previousPrim = primVal;
         });
 
-        this.form.get('secondaryPoolIndex')?.valueChanges.subscribe(secVal => {
+        this.form.get('secondaryPoolIndex')?.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(secVal => {
           const primVal = this.form.get('primaryPoolIndex')?.value;
           if (secVal === primVal) {
             this.form.get('primaryPoolIndex')?.setValue(this.previousSec, { emitEvent: false });
@@ -223,7 +225,7 @@ export class PoolComponent implements OnInit {
 
   setupTlsValidationForIndex(index: number) {
     const poolGroup = this.poolsArray.at(index) as FormGroup;
-    poolGroup.get('stratumTLS')?.valueChanges.subscribe(value => {
+    poolGroup.get('stratumTLS')?.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(value => {
       const certControl = poolGroup.get('stratumCert');
       if (value === 2) {
         certControl?.setValidators([

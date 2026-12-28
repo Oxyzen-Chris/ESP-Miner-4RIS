@@ -17,6 +17,16 @@ export class LiveDataService {
   private openedAt = 0;
   private lastMessageAt = 0;
 
+  // v3.1.22: an HTTP snapshot issued before newer data was applied must not overwrite it
+  private lastAppliedAt = 0;
+  private fetchInfo(): Observable<ISystemInfo> {
+    const issuedAt = performance.now();
+    return this.systemService.getInfo().pipe(
+      filter(() => issuedAt >= this.lastAppliedAt),
+      tap(() => { this.lastAppliedAt = issuedAt; })
+    );
+  }
+
   // Shared info stream for the whole app
   public readonly info$: Observable<ISystemInfo>;
 
@@ -43,7 +53,7 @@ export class LiveDataService {
           exhaustMap(() => {
             // Only poll if not connected OR if backgrounded (to keep data fresh)
             if (this.connectedSubject.value && state === 'visible') return EMPTY;
-            return this.systemService.getInfo().pipe(
+            return this.fetchInfo().pipe(
               tap(() => {
                 if (!this.connectedSubject.value) {
                   this.connectedSubject.next(true);
@@ -63,12 +73,13 @@ export class LiveDataService {
         // Buffer updates to handle bursts when tab is resumed (1000ms = 1Hz UI refresh)
         bufferTime(1000),
         filter(msgs => msgs.length > 0),
-        map(msgs => msgs.reduce((acc, curr) => ({ ...acc, ...curr }), {} as Partial<ISystemInfo>))
+        map(msgs => msgs.reduce((acc, curr) => ({ ...acc, ...curr }), {} as Partial<ISystemInfo>)),
+        tap(() => { this.lastAppliedAt = performance.now(); })
       ),
       fallbackPolling$
     );
 
-    const initialInfo$ = this.systemService.getInfo().pipe(
+    const initialInfo$ = this.fetchInfo().pipe(
       catchError(err => {
         console.error('Initial info fetch failed', err);
         return EMPTY;

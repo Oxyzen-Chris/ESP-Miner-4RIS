@@ -317,6 +317,8 @@ task_result * BM1368_process_work(GlobalState * GLOBAL_STATE)
     pthread_mutex_lock(&GLOBAL_STATE->valid_jobs_lock);
     if (GLOBAL_STATE->valid_jobs[job_id] == 0 || GLOBAL_STATE->ASIC_TASK_MODULE.active_jobs[job_id] == NULL) {
         pthread_mutex_unlock(&GLOBAL_STATE->valid_jobs_lock);
+        GLOBAL_STATE->SYSTEM_MODULE.asic_job_results++;
+        GLOBAL_STATE->SYSTEM_MODULE.invalid_job_results++;
         ESP_LOGW(TAG, "Invalid job nonce found, 0x%02X", job_id);
         return NULL;
     }
