@@ -51,6 +51,9 @@
         } @else {
           <span class="auto"><span class="dot"></span> Auto-refresh 10s</span>
         }
+        @if (statsError) {
+          <span class="auto bad-text"><i class="pi pi-exclamation-triangle"></i> <span>Device statistics unavailable</span></span>
+        }
         <button class="btn" (click)="toggleChart()">{{ chartVisible ? 'Hide' : 'Show' }}</button>
       </div>
     </div>
@@ -167,6 +170,22 @@
     <div class="chart-box small"><app-chart [data]="tuneChart" [options]="tuneOptions"></app-chart></div>
   </div>
 
+  <div class="card wide">
+    <div class="card-head">
+      <div class="label">EFFECTIVE VS EXPECTED HASHRATE</div>
+      @if (effAvg > 0) {
+        <span class="auto"><span>Average</span>&nbsp;<b data-no-i18n [class.bad-text]="effAvg < 95">{{ effAvg | number:'1.1-1' }}%</b></span>
+      }
+    </div>
+    <div class="chart-box small"><app-chart [data]="effChart" [options]="effOptions"></app-chart></div>
+  </div>
+
+  <div class="card wide">
+    <div class="card-head"><div class="label">TEMPERATURE VS FREQUENCY</div></div>
+    <div class="chart-box small"><app-chart [data]="thermChart" [options]="thermOptions"></app-chart></div>
+    <div class="sub">Each dot is one sample of the selected period. A steep slope means little thermal margin left for a higher frequency.</div>
+  </div>
+
   <div class="grid-detail">
     <div class="card">
       <div class="label"><i class="pi pi-sliders-h"></i> Autotune</div>
@@ -202,7 +221,14 @@
       <div class="kv"><span>Hunt ceiling</span>
         <input class="reg-select" type="number" min="690" max="800" step="5" style="width:5.5rem" [value]="i.autotuneHuntMaxFreq ?? 750" (change)="onHuntMaxChange($any($event.target).value)" data-no-i18n> MHz
       </div>
-      <div class="sub">Hashrate first: J/TH limit ignored, soft limits 60 °C / VR 82 °C / 28 W, hard limits unchanged (64 °C, VR 88 °C). More heat, power and wear. Requires autotune.</div>
+      <div class="kv"><span>Hunt ASIC limit</span>
+        <select class="reg-select" (change)="onHuntTempChange($any($event.target).value)" data-no-i18n>
+          @for (t of huntTemps; track t) {
+            <option [value]="t" [selected]="(i.autotuneHuntTemp ?? 62) === t">{{ t }} °C / {{ t + 4 }} °C</option>
+          }
+        </select>
+      </div>
+      <div class="sub">Hashrate first: J/TH limit ignored, ASIC soft limit as set above (hard limit 4 °C higher, firmware throttle at 75 °C), VR 82 °C / 28 W. More heat, power and wear. Requires autotune.</div>
     </div>
 
     <div class="card">

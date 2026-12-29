@@ -68,6 +68,15 @@ export class SwarmComponent implements OnInit, OnDestroy {
 
   public totals: { hashRate: number; power: number; bestDiff: number } = { hashRate: 0, power: 0, bestDiff: 0 };
 
+  // v3.1.23: fleet efficiency and solo block odds
+  public fleet: {
+    hashRate: number; expected: number; ratio: number; power: number; jth: number;
+    years: number; pYear: number;
+    rows: { name: string; address: string; hr: number; share: number; ratio: number; jth: number;
+      asic: number; vr: number; hunt: boolean; score: number; online: boolean }[];
+    weakest: string;
+  } | null = null;
+
   public isRefreshing = false;
 
   public refreshIntervalControl: FormControl;
@@ -553,6 +562,46 @@ private isIpAddress(value: string): boolean {
     this.totals.hashRate = this.swarm.reduce((sum, axe) => sum + (axe.hashRate || 0), 0);
     this.totals.power = this.swarm.reduce((sum, axe) => sum + (axe.power || 0), 0);
     this.totals.bestDiff = this.swarm.reduce((max, axe) => Math.max(max, axe.bestDiff || 0), 0);
+    this.calculateFleet();
+  }
+
+  private calculateFleet() {
+    const devices = this.swarm.filter(Boolean);
+    if (!devices.length) { this.fleet = null; return; }
+    const rows = devices.map(axe => {
+      const online = !!axe.uptimeSeconds && (axe.hashRate || 0) > 0;
+      const hr = online ? (axe.hashRate_1h || axe.hashRate || 0) : 0;
+      const exp = online ? (axe.expectedHashrate || 0) : 0;
+      const ratio = exp > 0 ? hr / exp * 100 : 0;
+      const jth = hr > 0 ? (axe.power || 0) / (hr / 1000) : 0;
+      const asic = axe.temp || 0;
+      const vr = axe.vrTemp || 0;
+      const errPct = axe.errorPercentage || 0;
+      let score = online ? 100 : 0;
+      if (online) {
+        if (ratio > 0 && ratio < 97) score -= Math.min(30, (97 - ratio) * 3);
+        if (errPct > 2) score -= Math.min(20, (errPct - 2) * 5);
+        if (asic > 63) score -= Math.min(20, (asic - 63) * 4);
+        if (vr > 80) score -= Math.min(20, (vr - 80) * 2);
+      }
+      return { name: this.getDeviceDisplayName(axe), address: axe.address, hr, exp, ratio, jth, asic, vr,
+        hunt: axe.autotuneHunt === 1, score: Math.max(0, Math.round(score)), online, share: 0 };
+    });
+    const hashRate = rows.reduce((s, r) => s + r.hr, 0);
+    const expected = rows.reduce((s, r) => s + r.exp, 0);
+    const power = devices.reduce((s, a) => s + (a.power || 0), 0);
+    rows.forEach(r => r.share = hashRate > 0 ? r.hr / hashRate * 100 : 0);
+    const netDiff = Math.max(0, ...devices.map(a => Number(a.networkDifficulty) || 0));
+    // mean time to a block = difficulty * 2^32 / hashes per second
+    const years = hashRate > 0 && netDiff > 0 ? netDiff * 4294967296 / (hashRate * 1e9) / 31557600 : 0;
+    const weakest = rows.length > 1 ? rows.reduce((w, r) => r.score < w.score ? r : w).name : '';
+    this.fleet = {
+      hashRate, expected, power,
+      ratio: expected > 0 ? hashRate / expected * 100 : 0,
+      jth: hashRate > 0 ? power / (hashRate / 1000) : 0,
+      years, pYear: years > 0 ? -Math.expm1(-1 / years) * 100 : 0,
+      rows: rows.sort((a, b) => b.hr - a.hr), weakest,
+    };
   }
 
   get deviceFamilies(): SwarmDevice[] {

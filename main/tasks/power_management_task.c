@@ -12,6 +12,7 @@
 #include "asic_reset.h"
 #include "autotune.h"
 #include "driver/uart.h"
+#include "esp_timer.h"
 
 #define POLL_RATE 100
 #define MAX_TEMP 90.0
@@ -26,6 +27,10 @@
 #define TPS546_MAX_TEMP 145.0
 
 #define ASIC_REDUCTION 100.0
+
+// v3.1.23: failed ASIC restarts are retried with an exponential backoff instead of mining silently at 0 H/s
+#define RESTART_BACKOFF_MIN_S 30
+#define RESTART_BACKOFF_MAX_S 600
 
 static const char * TAG = "power_management";
 
@@ -88,6 +93,24 @@ static uint8_t mining_start(GlobalState * GLOBAL_STATE)
     return chip_count;
 }
 
+// Leave the ASIC unpowered after a failed start so the next attempt begins from a clean reset
+static void mining_power_off(GlobalState * GLOBAL_STATE)
+{
+    GLOBAL_STATE->ASIC_initalized = false;
+    VCORE_set_voltage(GLOBAL_STATE, 0.0f);
+    asic_hold_reset_low();
+}
+
+static void schedule_restart_retry(GlobalState * GLOBAL_STATE, int * backoff_s, int64_t * retry_at_us)
+{
+    mining_power_off(GLOBAL_STATE);
+    GLOBAL_STATE->SYSTEM_MODULE.asic_restart_failures++;
+    *backoff_s = *backoff_s <= 0 ? RESTART_BACKOFF_MIN_S : (*backoff_s * 2 > RESTART_BACKOFF_MAX_S ? RESTART_BACKOFF_MAX_S : *backoff_s * 2);
+    *retry_at_us = esp_timer_get_time() + (int64_t) *backoff_s * 1000000LL;
+    ESP_LOGE(TAG, "ASIC restart failed (%lu so far), next attempt in %d s",
+             (unsigned long) GLOBAL_STATE->SYSTEM_MODULE.asic_restart_failures, *backoff_s);
+}
+
 static float expected_hashrate(GlobalState * GLOBAL_STATE)
 {
     return GLOBAL_STATE->POWER_MANAGEMENT_MODULE.frequency_value * GLOBAL_STATE->DEVICE_CONFIG.family.asic.small_core_count * GLOBAL_STATE->DEVICE_CONFIG.family.asic_count / 1000.0;
@@ -125,6 +148,9 @@ void POWER_MANAGEMENT_task(void * pvParameters)
     uint16_t last_known_asic_voltage = 0;
     float last_known_asic_frequency = 0.0;
     bool is_paused = false;
+    bool overheat_restart_pending = false;
+    int restart_backoff_s = 0;
+    int64_t restart_retry_at_us = 0;
 
     while (1) {
         if (GLOBAL_STATE->SELF_TEST_MODULE.is_finished) {
@@ -146,9 +172,21 @@ void POWER_MANAGEMENT_task(void * pvParameters)
         if (wants_stop && !is_paused) {
             mining_stop(GLOBAL_STATE);
             is_paused = true;
-        } else if (!wants_stop && is_paused) {
-            mining_start(GLOBAL_STATE);
-            is_paused = false;
+            restart_backoff_s = 0;
+            restart_retry_at_us = 0;
+        } else if (!wants_stop && is_paused && esp_timer_get_time() >= restart_retry_at_us) {
+            if (mining_start(GLOBAL_STATE) > 0) {
+                is_paused = false;
+                restart_backoff_s = 0;
+                restart_retry_at_us = 0;
+                if (overheat_restart_pending) {
+                    overheat_restart_pending = false;
+                    nvs_config_set_bool(NVS_CONFIG_OVERHEAT_MODE, false);
+                    ESP_LOGI(TAG, "ASIC restarted after overheat, resuming normal operation");
+                }
+            } else {
+                schedule_restart_retry(GLOBAL_STATE, &restart_backoff_s, &restart_retry_at_us);
+            }
         }
 
         // If we've paused or have a hardware fault, skip doing anything else
@@ -224,6 +262,14 @@ void POWER_MANAGEMENT_task(void * pvParameters)
                 // Frequency reduction will now be applied by normal power management loop
                 nvs_config_set_bool(NVS_CONFIG_OVERHEAT_MODE, false);
                 ESP_LOGI(TAG, "Resuming normal operation. Reduced frequency (%.0f MHz) will be applied automatically.", reduced_asic_frequency);
+            } else {
+                // Stay stopped (overheat mode kept) and let the resume path retry with backoff
+                is_paused = true;
+                overheat_restart_pending = true;
+                restart_backoff_s = 0;
+                schedule_restart_retry(GLOBAL_STATE, &restart_backoff_s, &restart_retry_at_us);
+                vTaskDelay(POLL_RATE / portTICK_PERIOD_MS);
+                continue;
             }
         }
 

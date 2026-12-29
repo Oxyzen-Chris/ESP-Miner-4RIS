@@ -458,6 +458,9 @@ components:
         autotuneHuntMaxFreq:
           type: number
           description: Frequency ceiling in MHz used by the block hunt mode (690-800)
+        autotuneHuntTemp:
+          type: number
+          description: ASIC soft temperature limit in C for the block hunt mode (60-66); the hard limit is this value + 4
         asicRegTune:
           type: number
           description: 1 = experimental ASIC register profile enabled (applied at ASIC init, needs a restart)
@@ -518,6 +521,9 @@ components:
         lowDiffResults:
           type: number
           description: ASIC results hashing below the ASIC difficulty (job slot reused or hardware error)
+        asicRestartFailures:
+          type: number
+          description: Failed ASIC restarts after a pause or an overheat since boot (retried with a 30 s to 10 min backoff)
         poolEvents:
           type: array
           description: Pool connection timeline (uptime seconds, event type 1 connect primary, 2 connect fallback, 3 switch to fallback, 4 switch to primary, 5 paused, 6 resumed, 7 fallback failed)

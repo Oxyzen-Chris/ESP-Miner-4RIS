@@ -19,6 +19,7 @@ interface Point {
   freq: number;
   volt: number;
   eraw?: number;
+  exp?: number;
 }
 
 interface VmapEntry { freq: number; mv: number; }
@@ -26,6 +27,7 @@ export interface HealthAlert { level: 'bad' | 'warn'; msg: string; }
 interface PoolEventView { time: number; label: string; level: 'ok' | 'warn' | 'bad'; }
 
 const MAX_CHART_POINTS = 480;
+const MAX_RESTORED_POINTS = 2000; // 3 h at one sample every 10 s is 1080
 const LONG_REFRESH_MS = 60_000;
 const POOL_EVENT_LABELS: Record<number, [string, 'ok' | 'warn' | 'bad']> = {
   1: ['Connected to the primary pool', 'ok'],
@@ -85,6 +87,12 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
     private i18n: I18nService
   ) {}
 
+  public effChart: any = { datasets: [] };
+  public effOptions: any = this.buildOptions('GH/s', 'Measured / expected %');
+  public thermChart: any = { datasets: [] };
+  public thermOptions: any = this.buildScatterOptions();
+  public effAvg = 0;
+  public statsError = false;
   public regChart: any = { datasets: [] };
   public regOptions: any = this.buildOptions('Errors %', 'GH/s');
   public regStats = { n: 0, minutes: 0, errAvg: 0, errMax: 0, hrAvg: 0 };
@@ -108,7 +116,7 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
 
   // v3.1.22: block odds are proportional to hashrate only (best diff is not progress)
   get blockOdds(): { meanYears: number; day: number; month: number; year: number; netShare: number } | null {
-    const hr = (this.info?.hashRate ?? 0) * 1e9;
+    const hr = (this.info?.hashRate_1h || this.info?.hashRate || 0) * 1e9;
     const d = this.info?.networkDifficulty ?? 0;
     if (hr <= 0 || d <= 0) return null;
     const meanS = (d * 4294967296) / hr;
@@ -146,6 +154,17 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
     this.systemService.updateSystem('', { autotuneHuntMaxFreq: f }).subscribe({
       next: () => this.toastr.success('Hunt ceiling saved'),
       error: () => this.toastr.error('Failed to save the hunt ceiling')
+    });
+  }
+
+  public readonly huntTemps = [60, 61, 62, 63, 64, 65, 66];
+
+  onHuntTempChange(value: string) {
+    const t = Math.round(Number(value));
+    if (!this.huntTemps.includes(t)) return;
+    this.systemService.updateSystem('', { autotuneHuntTemp: t }).subscribe({
+      next: () => this.toastr.success('Hunt ASIC limit saved'),
+      error: () => this.toastr.error('Failed to save the hunt ASIC limit')
     });
   }
 
@@ -225,7 +244,10 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
 
     this.systemService.getStatistics(['hashrate'], ['asicTemp', 'vrTemp', 'errorPercentage'])
       .pipe(takeUntil(this.destroy$))
-      .subscribe({ next: stats => this.mergeBackendStats(stats), error: () => {} });
+      .subscribe({
+        next: stats => { this.statsError = false; this.mergeBackendStats(stats); },
+        error: () => { this.statsError = true; this.cdr.markForCheck(); }
+      });
 
     this.live.info$.pipe(takeUntil(this.destroy$)).subscribe(info => {
       this.info = info;
@@ -486,9 +508,11 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
       power: info.power,
       err: info.autotuneErrorPct ?? info.errorPercentage ?? 0,
       jth: info.autotuneJth || jth,
-      freq: info.frequency,
+      // actualFrequency follows autotune climbs; frequency is only the persisted (validated) value
+      freq: info.actualFrequency ? Math.round(info.actualFrequency) : (info.targetFrequency ?? info.frequency),
       volt: info.coreVoltage,
       eraw: info.errorPercentage ?? 0,
+      exp: info.expectedHashrate,
     });
 
     const cutoff = now - MAX_RANGE_H * 3600_000;
@@ -539,7 +563,10 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
       const raw: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
       const cutoff = Date.now() - MAX_RANGE_H * 3600_000;
       this.history = Array.isArray(raw)
-        ? (raw as Point[]).filter(p => p && typeof p === 'object' && typeof p.t === 'number' && typeof p.hr === 'number' && p.t >= cutoff)
+        ? (raw as Point[])
+            .filter(p => p && typeof p === 'object' && typeof p.t === 'number' && typeof p.hr === 'number' && p.t >= cutoff &&
+              Number.isFinite(p.hr) && typeof p.asic === 'number' && typeof p.vr === 'number')
+            .slice(-MAX_RESTORED_POINTS)
         : [];
     } catch {
       this.history = [];
@@ -583,6 +610,51 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
         ds('J/TH', 'jth', '#22c55e', 'y1'),
       ]
     };
+    this.rebuildEfficiencyCharts(pts, since, now, fmt);
+  }
+
+  // v3.1.23: effective vs expected hashrate, and ASIC/VR temperature against frequency
+  private rebuildEfficiencyCharts(pts: Point[], since: number, now: number, fmt: (v: number) => string) {
+    const withExp = pts.filter(p => (p.exp ?? 0) > 0 && p.hr > 0);
+    const ratio = withExp.map(p => ({ x: p.t, y: (p.hr / (p.exp as number)) * 100 }));
+    this.effAvg = ratio.length ? ratio.reduce((s, r) => s + r.y, 0) / ratio.length : 0;
+    this.effOptions.scales.x.min = since;
+    this.effOptions.scales.x.max = now;
+    this.effOptions.scales.x.ticks.callback = fmt;
+    const line = (label: string, data: any[], color: string, axis: string, dash?: number[]) => ({
+      label: this.i18n.t(label), data, borderColor: color, backgroundColor: color + '33', yAxisID: axis,
+      pointRadius: 0, borderWidth: 2, tension: 0.25, borderDash: dash,
+    });
+    this.effChart = {
+      datasets: [
+        line('Measured (GH/s)', withExp.map(p => ({ x: p.t, y: p.hr })), '#3b82f6', 'y'),
+        line('Expected (GH/s)', withExp.map(p => ({ x: p.t, y: p.exp })), '#9ca3af', 'y', [6, 4]),
+        line('Measured / expected %', ratio, '#22c55e', 'y1'),
+      ]
+    };
+    const hot = pts.filter(p => p.freq > 0 && p.asic > 0);
+    const dot = (label: string, key: 'asic' | 'vr', color: string) => ({
+      label, data: hot.map(p => ({ x: p.freq, y: p[key] })), borderColor: color, backgroundColor: color + '88',
+      showLine: false, pointRadius: 2, pointHoverRadius: 4,
+    });
+    this.thermChart = { datasets: [dot('ASIC °C', 'asic', '#f97316'), dot('VR °C', 'vr', '#ef4444')] };
+  }
+
+  private buildScatterOptions() {
+    const grid = { color: 'rgba(255,255,255,.06)' };
+    const ticks = { color: 'rgba(255,255,255,.6)' };
+    const title = (text: string) => ({ display: true, text, color: 'rgba(255,255,255,.6)' });
+    return {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      interaction: { mode: 'nearest', intersect: false },
+      plugins: { legend: { labels: { color: 'rgba(255,255,255,.8)' } } },
+      scales: {
+        x: { type: 'linear', grid, ticks, title: title('MHz') },
+        y: { position: 'left', grid, ticks, title: title('°C') },
+      }
+    };
   }
 
   // Keep charts cheap: bucket-average down to MAX_CHART_POINTS points
@@ -595,7 +667,7 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
       const avg = (key: keyof Point) => b.reduce((s, p) => s + ((p[key] as number) ?? 0), 0) / b.length;
       out.push({
         t: b[b.length - 1].t, hr: avg('hr'), vr: avg('vr'), asic: avg('asic'), power: avg('power'),
-        err: avg('err'), jth: avg('jth'), freq: avg('freq'), volt: avg('volt'),
+        err: avg('err'), jth: avg('jth'), freq: avg('freq'), volt: avg('volt'), exp: avg('exp'),
       });
     }
     return out;

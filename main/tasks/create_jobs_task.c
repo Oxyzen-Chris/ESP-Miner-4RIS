@@ -131,10 +131,10 @@ void create_jobs_task(void *pvParameters)
     ESP_LOGI(TAG, "ASIC Ready!");
 
     while (1) {
-        if (GLOBAL_STATE->reset_extranonce2) {
+        // Read and clear in one atomic step so a request set by the stratum task in between is never lost
+        if (__atomic_exchange_n(&GLOBAL_STATE->reset_extranonce2, false, __ATOMIC_ACQ_REL)) {
             ESP_LOGI(TAG, "Resetting extranonce2 to 0 due to set_extranonce request");
             extranonce_2 = 0;
-            GLOBAL_STATE->reset_extranonce2 = false;
         }
 
         // Read protocol dynamically each iteration (coordinator may have switched it)

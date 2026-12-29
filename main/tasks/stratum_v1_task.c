@@ -454,7 +454,7 @@ void stratum_v1_task(void *pvParameters)
                         stratum_api_v1_message.extranonce_str = NULL;
                         GLOBAL_STATE->extranonce_2_len = stratum_api_v1_message.extranonce_2_len;
                         free(old_extranonce_str);
-                        GLOBAL_STATE->reset_extranonce2 = true;
+                        __atomic_store_n(&GLOBAL_STATE->reset_extranonce2, true, __ATOMIC_RELEASE);
                     }
                     break;
 

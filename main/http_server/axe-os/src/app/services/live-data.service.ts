@@ -49,7 +49,8 @@ export class LiveDataService {
     const fallbackPolling$ = visibility$.pipe(
       switchMap(state => {
         const interval = state === 'visible' ? 3000 : 60000; // 3s when visible, 60s when hidden
-        return timer(0, interval).pipe(
+        // Visible: first poll after one period, the initial snapshot below already covers t=0 (no duplicate request)
+        return timer(state === 'visible' ? interval : 0, interval).pipe(
           exhaustMap(() => {
             // Only poll if not connected OR if backgrounded (to keep data fresh)
             if (this.connectedSubject.value && state === 'visible') return EMPTY;

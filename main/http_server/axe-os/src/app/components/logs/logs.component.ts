@@ -53,6 +53,9 @@ export class LogsComponent implements OnInit, OnDestroy, AfterViewChecked {
     this.websocketSubscription = this.websocketService.ws$.subscribe({
         next: (val) => {
           this.logBuffer += val;
+          if (this.logBuffer.length > 16384 && !this.logBuffer.endsWith('\n')) {
+            this.logBuffer = this.logBuffer.slice(-4096);
+          }
 
           // Only process when we have a complete line (ending with newline)
           if (this.logBuffer.endsWith('\n')) {

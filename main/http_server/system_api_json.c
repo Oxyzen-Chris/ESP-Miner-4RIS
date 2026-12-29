@@ -69,6 +69,8 @@ static void system_api_add_telemetry(cJSON *root, GlobalState *g) {
     cJSON_AddNumberToObject(root, "autotuneMaxJthX10", nvs_config_get_u16(NVS_CONFIG_AUTOTUNE_MAX_JTH10));
     cJSON_AddNumberToObject(root, "autotuneHunt", nvs_config_get_bool(NVS_CONFIG_AUTOTUNE_HUNT) ? 1 : 0);
     cJSON_AddNumberToObject(root, "autotuneHuntMaxFreq", nvs_config_get_u16(NVS_CONFIG_AUTOTUNE_HUNT_MAX_FREQ));
+    cJSON_AddNumberToObject(root, "asicRestartFailures", g->SYSTEM_MODULE.asic_restart_failures);
+    cJSON_AddNumberToObject(root, "autotuneHuntTemp", nvs_config_get_u16(NVS_CONFIG_AUTOTUNE_HUNT_TEMP));
     cJSON_AddNumberToObject(root, "autoShareDiff", nvs_config_get_bool(NVS_CONFIG_AUTO_SHARE_DIFF) ? 1 : 0);
     cJSON_AddNumberToObject(root, "asicRegTune", nvs_config_get_bool(NVS_CONFIG_ASIC_REG_TUNE) ? 1 : 0);
     cJSON_AddNumberToObject(root, "asicClkDelayApplied", BM1370_get_clock_delay_ctrl());

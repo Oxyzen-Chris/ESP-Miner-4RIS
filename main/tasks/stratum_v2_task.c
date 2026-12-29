@@ -948,7 +948,7 @@ void stratum_v2_task(void *pvParameters)
                 conn->extranonce_size = (uint8_t)extranonce_size;
                 conn->extranonce_prefix_len = extranonce_prefix_len;
                 memcpy(conn->extranonce_prefix, extranonce_prefix, extranonce_prefix_len);
-                GLOBAL_STATE->reset_extranonce2 = true;
+                __atomic_store_n(&GLOBAL_STATE->reset_extranonce2, true, __ATOMIC_RELEASE);
 
                 ESP_LOGI(TAG, "Extended channel: extranonce_size=%d, prefix_len=%d",
                          extranonce_size, extranonce_prefix_len);

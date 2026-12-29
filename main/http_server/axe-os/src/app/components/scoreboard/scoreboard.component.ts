@@ -1,5 +1,5 @@
 import { Component, OnInit, OnDestroy } from '@angular/core';
-import { Observable, Subject, merge, switchMap, map, shareReplay, timer, takeUntil, finalize } from 'rxjs';
+import { Observable, Subject, merge, switchMap, map, shareReplay, timer, takeUntil, finalize, filter } from 'rxjs';
 import { SystemApiService } from 'src/app/services/system.service';
 import { LoadingService } from 'src/app/services/loading.service';
 import { LocalStorageService } from 'src/app/local-storage.service';
@@ -32,7 +32,8 @@ export class ScoreboardComponent implements OnInit, OnDestroy {
     this.sortField = validSorting ? storedSorting.sortField : 'rank';
     this.sortDirection = validSorting ? storedSorting.sortDirection : 'asc';
 
-    this.scoreboard$ = merge(timer(0, 5000), this.refresh$).pipe(
+    // v3.1.23: best shares change rarely; 30 s and no polling while the tab is hidden (less load on the ESP32)
+    this.scoreboard$ = merge(timer(0, 30000).pipe(filter(() => document.visibilityState === 'visible')), this.refresh$).pipe(
       switchMap(() => this.systemService.getScoreboard().pipe(
         map(data => data.map((entry, index) => ({
           ...entry,

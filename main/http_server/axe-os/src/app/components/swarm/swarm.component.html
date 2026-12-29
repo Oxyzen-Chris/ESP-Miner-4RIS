@@ -18,6 +18,59 @@
         </div>
       }
     </div>
+    @if (fleet && swarm.length > 1) {
+      <div class="card mb-4">
+        <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+          <span class="font-medium">Fleet overview</span>
+          <span class="text-secondary text-sm" data-no-i18n>
+            {{ fleet.hashRate | hashSuffix }} · {{ fleet.ratio | number: '1.1-1' }} % · {{ fleet.jth | number: '1.1-1' }} J/TH
+            @if (fleet.years > 0) { · {{ fleet.years | number: '1.0-0' }} y / {{ fleet.pYear | number: '1.3-3' }} %/y }
+          </span>
+        </div>
+        <div class="text-secondary text-xs mb-2">Hashrate 1 h, measured / expected, mean years to a block and probability per year.</div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="text-secondary text-left">
+                <th class="py-1 pr-3">Device</th>
+                <th class="py-1 pr-3 text-right">Hashrate 1 h</th>
+                <th class="py-1 pr-3 text-right">Share</th>
+                <th class="py-1 pr-3 text-right">Measured / expected</th>
+                <th class="py-1 pr-3 text-right">J/TH</th>
+                <th class="py-1 pr-3 text-right">ASIC / VR</th>
+                <th class="py-1 pr-3 text-center">Hunt</th>
+                <th class="py-1 text-right">Health</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of fleet.rows; track r.address) {
+                <tr class="border-t border-surface">
+                  <td class="py-1 pr-3" data-no-i18n>
+                    {{ r.name }}
+                    @if (r.name === fleet.weakest) { <i class="pi pi-arrow-down text-orange-500 text-xs"></i> }
+                  </td>
+                  @if (r.online) {
+                    <td class="py-1 pr-3 text-right" data-no-i18n>{{ r.hr | hashSuffix }}</td>
+                    <td class="py-1 pr-3 text-right" data-no-i18n>{{ r.share | number: '1.0-0' }} %</td>
+                    <td class="py-1 pr-3 text-right" data-no-i18n [class.text-orange-500]="r.ratio > 0 && r.ratio < 97">{{ r.ratio | number: '1.1-1' }} %</td>
+                    <td class="py-1 pr-3 text-right" data-no-i18n>{{ r.jth | number: '1.1-1' }}</td>
+                    <td class="py-1 pr-3 text-right" data-no-i18n>
+                      <span [class.text-orange-500]="r.asic > 63">{{ r.asic | number: '1.0-0' }}</span> /
+                      <span [class.text-orange-500]="r.vr > 80">{{ r.vr | number: '1.0-0' }}</span> °C
+                    </td>
+                    <td class="py-1 pr-3 text-center">@if (r.hunt) { <i class="pi pi-bolt text-primary"></i> }</td>
+                    <td class="py-1 text-right font-medium" data-no-i18n
+                      [class.text-green-500]="r.score >= 85" [class.text-orange-500]="r.score < 85 && r.score >= 60" [class.text-red-500]="r.score < 60">{{ r.score }}</td>
+                  } @else {
+                    <td class="py-1 text-red-500" colspan="7">Offline</td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    }
     <div class="mt-2 mb-3 gap-2 sm:gap-3 flex justify-end">
       <div class="flex gap-2 sm:gap-3 items-center">
         @if (gridView && filteredSwarm.length) {

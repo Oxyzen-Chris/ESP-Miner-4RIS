@@ -41,7 +41,10 @@ static const char * TAG = "autotune";
 #define AT_MAX_JTH_DEFAULT  17.5f   // overridden per device by the NVS key at_jth10 (tenths of J/TH)
 
 // v3.1.22: block hunt mode, hashrate first: J/TH ignored, wider soft limits, same hard temperatures
-#define AT_HUNT_SOFT_TEMP_C     60.0f
+// v3.1.23: hunt soft ASIC limit is configurable (at_htemp, 60-66 C), hard = soft + 4 C, still under the 75 C firmware throttle
+#define AT_HUNT_SOFT_TEMP_MIN_C 60
+#define AT_HUNT_SOFT_TEMP_MAX_C 66
+#define AT_HUNT_HARD_MARGIN_C   4.0f
 #define AT_HUNT_SOFT_VR_TEMP_C  82.0f
 #define AT_HUNT_SOFT_POWER_W    28.0f
 #define AT_HUNT_HARD_POWER_W    30.0f
@@ -80,6 +83,7 @@ static struct {
     uint16_t fmax_cfg;
     bool hunt;
     uint16_t hunt_fmax_cfg;
+    uint16_t hunt_temp_cfg;
     uint16_t desc_start_v;
     float base_f;
     uint16_t base_v;
@@ -99,7 +103,8 @@ static struct {
     uint32_t dom_n;
 } s;
 
-static float soft_temp(void)  { return s.hunt ? AT_HUNT_SOFT_TEMP_C : AT_SOFT_TEMP_C; }
+static float soft_temp(void)  { return s.hunt ? (float) s.hunt_temp_cfg : AT_SOFT_TEMP_C; }
+static float hard_temp(void)  { return s.hunt ? (float) s.hunt_temp_cfg + AT_HUNT_HARD_MARGIN_C : AT_HARD_TEMP_C; }
 static float soft_vr(void)    { return s.hunt ? AT_HUNT_SOFT_VR_TEMP_C : AT_SOFT_VR_TEMP_C; }
 static float soft_power(void) { return s.hunt ? AT_HUNT_SOFT_POWER_W : AT_SOFT_POWER_W; }
 static float hard_power(void) { return s.hunt ? AT_HUNT_HARD_POWER_W : AT_HARD_POWER_W; }
@@ -274,6 +279,9 @@ static void start(GlobalState * g, int64_t now)
     s.fmax_cfg = nvs_config_get_u16(NVS_CONFIG_AUTOTUNE_MAX_FREQ);
     s.hunt = nvs_config_get_bool(NVS_CONFIG_AUTOTUNE_HUNT);
     s.hunt_fmax_cfg = nvs_config_get_u16(NVS_CONFIG_AUTOTUNE_HUNT_MAX_FREQ);
+    s.hunt_temp_cfg = nvs_config_get_u16(NVS_CONFIG_AUTOTUNE_HUNT_TEMP);
+    if (s.hunt_temp_cfg < AT_HUNT_SOFT_TEMP_MIN_C) s.hunt_temp_cfg = AT_HUNT_SOFT_TEMP_MIN_C;
+    if (s.hunt_temp_cfg > AT_HUNT_SOFT_TEMP_MAX_C) s.hunt_temp_cfg = AT_HUNT_SOFT_TEMP_MAX_C;
     float fmax = s.fmax_cfg > AT_F_MAX_MHZ ? AT_F_MAX_MHZ : (float) s.fmax_cfg;
     if (s.hunt) fmax = s.hunt_fmax_cfg > AT_F_HUNT_MAX_MHZ ? AT_F_HUNT_MAX_MHZ : (float) s.hunt_fmax_cfg;
     vmap_load();
@@ -528,7 +536,8 @@ bool autotune_update(GlobalState * g, bool mining_active, uint16_t * voltage_mv,
         nvs_config_get_u16(NVS_CONFIG_ASIC_VOLTAGE) != s.base_v || pm->overheat_events != s.overheat_events ||
         nvs_config_get_u16(NVS_CONFIG_AUTOTUNE_MAX_FREQ) != s.fmax_cfg ||
         nvs_config_get_bool(NVS_CONFIG_AUTOTUNE_HUNT) != s.hunt ||
-        nvs_config_get_u16(NVS_CONFIG_AUTOTUNE_HUNT_MAX_FREQ) != s.hunt_fmax_cfg) {
+        nvs_config_get_u16(NVS_CONFIG_AUTOTUNE_HUNT_MAX_FREQ) != s.hunt_fmax_cfg ||
+        (s.hunt && nvs_config_get_u16(NVS_CONFIG_AUTOTUNE_HUNT_TEMP) != s.hunt_temp_cfg)) {
         start(g, now);
     }
 
@@ -548,10 +557,10 @@ bool autotune_update(GlobalState * g, bool mining_active, uint16_t * voltage_mv,
     s.was_active = true;
 
     float temp = pm->chip_temp_avg > pm->chip_temp2_avg ? pm->chip_temp_avg : pm->chip_temp2_avg;
-    bool hard = temp >= AT_HARD_TEMP_C || pm->vr_temp >= AT_HARD_VR_TEMP_C || pm->power >= hard_power();
+    bool hard = temp >= hard_temp() || pm->vr_temp >= AT_HARD_VR_TEMP_C || pm->power >= hard_power();
 
     thermal_update(pm, temp, now);
-    bool predicted_hot = pm->temp_trend_c_min > 0.10f && pm->temp_pred10_c >= AT_HARD_TEMP_C - 1.0f &&
+    bool predicted_hot = pm->temp_trend_c_min > 0.10f && pm->temp_pred10_c >= hard_temp() - 1.0f &&
                          pm->fan_perc >= 95.0f && s.state != AUTOTUNE_FAULT &&
                          (s.t_thermal_backoff_us == 0 || now - s.t_thermal_backoff_us >= AT_THERMAL_BACKOFF_GAP_US);
 

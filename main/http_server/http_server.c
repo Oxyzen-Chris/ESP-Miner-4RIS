@@ -156,6 +156,19 @@ static esp_err_t GET_system_logs(httpd_req_t *req)
 static GlobalState * GLOBAL_STATE;
 static httpd_handle_t server = NULL;
 
+esp_err_t HTTP_recv_body(httpd_req_t * req, char * buf, size_t len)
+{
+    size_t got = 0;
+    int timeouts = 0;
+    while (got < len) {
+        int r = httpd_req_recv(req, buf + got, len - got);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts <= 3) continue;
+        if (r <= 0) return ESP_FAIL;
+        got += (size_t) r;
+    }
+    return ESP_OK;
+}
+
 esp_err_t HTTP_send_json(httpd_req_t * req, const cJSON * item, int * prebuffer_len)
 {
     const char * response = cJSON_PrintBuffered(item, *prebuffer_len, false);
@@ -1047,22 +1060,15 @@ static esp_err_t PATCH_update_settings(httpd_req_t * req)
     }
 
     int total_len = req->content_len;
-    int cur_len = 0;
     char * buf = ((rest_server_context_t *) (req->user_ctx))->scratch;
-    int received = 0;
     if (total_len >= SCRATCH_BUFSIZE) {
         /* Respond with 500 Internal Server Error */
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "content too long");
         return ESP_OK;
     }
-    while (cur_len < total_len) {
-        received = httpd_req_recv(req, buf + cur_len, total_len);
-        if (received <= 0) {
-            /* Respond with 500 Internal Server Error */
-            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to post control value");
-            return ESP_OK;
-        }
-        cur_len += received;
+    if (HTTP_recv_body(req, buf, total_len) != ESP_OK) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to post control value");
+        return ESP_OK;
     }
     buf[total_len] = '\0';
 
@@ -1274,11 +1280,10 @@ static esp_err_t PUT_system_pool(httpd_req_t *req)
     }
 
     char *buf = ((rest_server_context_t *)(req->user_ctx))->scratch;
-    int received = httpd_req_recv(req, buf, total_len);
-    if (received <= 0) {
+    if (HTTP_recv_body(req, buf, total_len) != ESP_OK) {
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to receive request data");
     }
-    buf[received] = '\0';
+    buf[total_len] = '\0';
 
     cJSON *root = cJSON_Parse(buf);
     if (!root) {
@@ -1516,18 +1521,20 @@ static esp_err_t POST_system_boot(httpd_req_t *req)
     if (total_len == 0) {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Empty request body");
     }
+    if (total_len >= SCRATCH_BUFSIZE) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Request body too large");
+    }
 
     char *buf = malloc(total_len + 1);
     if (!buf) {
         return httpd_resp_send_500(req);
     }
 
-    int ret = httpd_req_recv(req, buf, total_len);
-    if (ret <= 0) {
+    if (HTTP_recv_body(req, buf, total_len) != ESP_OK) {
         free(buf);
         return httpd_resp_send_500(req);
     }
-    buf[ret] = '\0';
+    buf[total_len] = '\0';
 
     cJSON *root = cJSON_Parse(buf);
     free(buf);

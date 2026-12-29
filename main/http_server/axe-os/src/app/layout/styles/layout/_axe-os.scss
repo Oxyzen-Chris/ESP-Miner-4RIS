@@ -19,6 +19,17 @@ table.border-1 {
     border-color: var(--card-border) !important;
 }
 
+/* Native dropdown lists follow the theme (otherwise white text on the browser's white popup) */
+select option,
+select optgroup {
+    background-color: var(--color-bg-card);
+    color: var(--color-text-main);
+}
+select option:checked {
+    background-color: var(--color-primary);
+    color: #fff;
+}
+
 /* Default-dashboard selector (topbar) */
 .dash-select { cursor: pointer; font-size: .85rem; color: var(--color-text-secondary); }
 .dash-dot { width: .6rem; height: .6rem; border-radius: 50%; background: #888; display: inline-block; }

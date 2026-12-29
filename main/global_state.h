@@ -142,6 +142,7 @@ typedef struct SystemModule
     uint32_t duplicate_shares_avoided;
     uint32_t asic_job_results;     // v3.1.22: nonce results received from the ASIC
     uint32_t invalid_job_results;  // results dropped because their job slot was not valid (stale/cleared)
+    uint32_t asic_restart_failures; // v3.1.23: failed ASIC restarts after a pause or an overheat (retried with backoff)
     uint32_t low_diff_results;     // results hashing below the ASIC difficulty (reused slot or hardware error)
     // Pool connection timeline (ring buffer, newest at pool_events_head-1)
     struct { uint32_t uptime_s; uint8_t type; } pool_events[POOL_EVENTS_MAX];
