@@ -190,6 +190,12 @@
     <div class="card">
       <div class="label"><i class="pi pi-sliders-h"></i> Autotune</div>
       <div class="kv"><span>State</span><b [class.bad-text]="autotuneLabel === 'Fault'">{{ autotuneLabel }}</b></div>
+      <div class="kv"><span>Autotune</span>
+        <select class="reg-select" (change)="onAutotuneChange($any($event.target).value)">
+          <option value="0" [selected]="i.autotune !== 1">Disable</option>
+          <option value="1" [selected]="i.autotune === 1">Enable</option>
+        </select>
+      </div>
       <div class="kv"><span>Last action</span><b data-no-i18n>{{ i.autotuneAction || '-' }}</b></div>
       <div class="kv"><span>Reason</span><b>{{ autotuneReason }}</b></div>
       <div class="kv"><span>Target</span><b>{{ i.targetFrequency ?? i.frequency }} MHz → ceiling {{ i.autotuneMaxFreq ?? '-' }} MHz</b></div>
@@ -294,6 +300,12 @@
     <div class="card">
       <div class="label"><i class="pi pi-bullseye"></i> 4 · Automatic share difficulty</div>
       <div class="kv"><span>Mode</span><b>{{ i.autoShareDiff === 1 ? 'Enabled' : 'Disabled' }}</b></div>
+      <div class="kv"><span>Automatic share difficulty</span>
+        <select class="reg-select" (change)="onAutoShareDiffChange($any($event.target).value)">
+          <option value="0" [selected]="i.autoShareDiff !== 1">Disable</option>
+          <option value="1" [selected]="i.autoShareDiff === 1">Enable</option>
+        </select>
+      </div>
       <div class="kv"><span>Suggested to the pool</span><b>{{ i.autoShareDiffSuggested ? (i.autoShareDiffSuggested | number) : '-' }}</b></div>
       <div class="kv"><span>Pool difficulty</span><b>{{ i.poolDifficulty | number }}</b></div>
     </div>

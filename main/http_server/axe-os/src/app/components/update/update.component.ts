@@ -93,7 +93,8 @@ export class UpdateComponent {
       this.firmwareUpload.nativeElement.value = '';
     }
 
-    if (file.name != 'esp-miner.bin') {
+    // browsers rename repeated downloads to "esp-miner (1).bin"
+    if (!/^esp-miner(\s*\(\d+\))?\.bin$/i.test(file.name)) {
       this.toastrService.error('Incorrect file, looking for esp-miner.bin.');
       return;
     }
@@ -140,7 +141,7 @@ export class UpdateComponent {
       this.websiteUpload.nativeElement.value = '';
     }
 
-    if (file.name != 'www.bin') {
+    if (!/^www(\s*\(\d+\))?\.bin$/i.test(file.name)) {
       this.toastrService.error('Incorrect file, looking for www.bin.');
       return;
     }

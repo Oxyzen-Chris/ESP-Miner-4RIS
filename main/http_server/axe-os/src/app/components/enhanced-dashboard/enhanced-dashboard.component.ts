@@ -138,6 +138,20 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
     return pct > 0 ? Math.round(100 / pct).toLocaleString(this.i18n.locale) : '-';
   }
 
+  onAutotuneChange(value: string) {
+    this.systemService.updateSystem('', { autotune: Number(value) }).subscribe({
+      next: () => this.toastr.success(Number(value) === 1 ? 'Autotune enabled' : 'Autotune disabled'),
+      error: () => this.toastr.error('Failed to save the autotune setting')
+    });
+  }
+
+  onAutoShareDiffChange(value: string) {
+    this.systemService.updateSystem('', { autoShareDiff: Number(value) }).subscribe({
+      next: () => this.toastr.success(Number(value) === 1 ? 'Automatic share difficulty enabled' : 'Automatic share difficulty disabled'),
+      error: () => this.toastr.error('Failed to save the automatic share difficulty')
+    });
+  }
+
   onHuntChange(value: string) {
     this.systemService.updateSystem('', { autotuneHunt: Number(value) }).subscribe({
       next: () => this.toastr.success(Number(value) === 1 ? 'Block hunt mode enabled' : 'Block hunt mode disabled'),
