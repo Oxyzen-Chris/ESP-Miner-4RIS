@@ -16,6 +16,7 @@
 #include "stratum_api.h"
 #include "stratum_v2_task.h"
 #include "utils.h"
+#include "proof.h"
 
 static const char *TAG = "create_jobs_task";
 
@@ -312,6 +313,8 @@ static void generate_work(GlobalState *GLOBAL_STATE, mining_notify *notification
     }
     char extranonce_2_str[MAX_EXTRANONCE2_STR];
     extranonce_2_generate(extranonce_2, GLOBAL_STATE->extranonce_2_len, extranonce_2_str);
+
+    proof_note_template(notification, GLOBAL_STATE->extranonce_str, GLOBAL_STATE->extranonce_2_len);
 
     uint8_t coinbase_tx_hash[32];
     if (!s_coinbase_tpl_valid ||

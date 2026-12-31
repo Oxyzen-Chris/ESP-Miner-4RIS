@@ -52,6 +52,7 @@ SRCS
     "./tasks/statistics_task.c"
     "./tasks/history_store.c"
     "./tasks/scoreboard.c"
+    "./tasks/proof.c"
     "./tasks/hashrate_monitor_task.c"
     "./tasks/fan_controller_task.c"
     "./thermal/EMC2101.c"

@@ -91,3 +91,10 @@
   .grid-detail { grid-template-columns: 1fr; }
   .pool-stats { flex-wrap: wrap; }
 }
+.hexblock { font-family: monospace; font-size: .72rem; word-break: break-all; opacity: .9; padding: .15rem 0; }
+
+
+.card-dragging { opacity: .45; }
+.card-drop-target { outline: 2px dashed var(--color-accent, #f7931a); outline-offset: 2px; }
+.reset-layout { background: none; border: 0; color: inherit; cursor: pointer; opacity: .6; }
+

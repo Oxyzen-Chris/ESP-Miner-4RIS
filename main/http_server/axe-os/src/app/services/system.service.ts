@@ -297,6 +297,12 @@ export class SystemApiService {
     });
   }
 
+  public getProof(uri: string = ''): Observable<any> {
+    if (!environment.mock) {
+      return this.httpClient.get<any>(`${uri}/api/system/proof`).pipe(timeout(5000));
+    }
+    return of({});
+  }
   public getScoreboard(uri: string = ''): Observable<ISystemScoreboardEntry[]> {
     if (!environment.mock) {
       return this.httpClient.get<ISystemScoreboardEntry[]>(`${uri}/api/system/scoreboard`).pipe(timeout(5000));

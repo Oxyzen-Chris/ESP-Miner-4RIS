@@ -25,6 +25,7 @@ import { NetworkEditComponent } from './components/network-edit/network.edit.com
 import { HomeComponent } from './components/home/home.component';
 import { GreetingsComponent } from './components/greetings/greetings.component';
 import { ChangelogComponent } from './components/changelog/changelog.component';
+import { CardReorderDirective } from './directives/card-reorder.directive';
 import { EnhancedDashboardComponent } from './components/enhanced-dashboard/enhanced-dashboard.component';
 import { ModalComponent } from './components/modal/modal.component';
 import { TooltipIconComponent } from './components/tooltip-icon/tooltip-icon.component';
@@ -55,6 +56,7 @@ const components = [
   NetworkEditComponent,
   HomeComponent,
   EnhancedDashboardComponent,
+  CardReorderDirective,
   GreetingsComponent,
   ChangelogComponent,
   ModalComponent,

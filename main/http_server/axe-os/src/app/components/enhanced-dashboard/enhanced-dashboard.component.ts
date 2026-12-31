@@ -7,6 +7,7 @@ import { SystemInfo as ISystemInfo, SystemHistory } from 'src/app/generated/mode
 import { I18nService } from 'src/app/i18n/i18n.service';
 import { LiveDataService } from 'src/app/services/live-data.service';
 import { SystemApiService } from 'src/app/services/system.service';
+import { BestShareProof, CoinbaseTx, Template, buildCoinbase, buildProof, parseCoinbase } from 'src/app/utils/btc-proof';
 
 interface Point {
   t: number;
@@ -64,6 +65,14 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
     { h: 1, label: '1H' }, { h: 2, label: '2H' }, { h: 3, label: '3H' }, { h: 24, label: '24H' }, { h: 168, label: '7D' },
   ];
   public longLoading = false;
+  public coinbase: CoinbaseTx | null = null;
+  public coinbaseHex = '';
+  public coinbaseError = '';
+  public coinbaseTpl: Template | null = null;
+  public proof: BestShareProof | null = null;
+  public proofError = '';
+  public proofRaw: any = null;
+  private lastBestSeen = -1;
   public healthScore = 100;
   public healthAlerts: HealthAlert[] = [];
   public poolEvents: PoolEventView[] = [];
@@ -270,7 +279,10 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
       this.updateHealth(info);
       this.updatePoolEvents(info);
       this.sample(info);
-      if (this.rangeHours > MAX_RANGE_H && Date.now() - this.lastLongLoad > LONG_REFRESH_MS) this.loadLongHistory();
+      if (info.bestSessionDiff !== this.lastBestSeen) {
+        this.lastBestSeen = info.bestSessionDiff;
+        this.loadProof();
+      }      if (this.rangeHours > MAX_RANGE_H && Date.now() - this.lastLongLoad > LONG_REFRESH_MS) this.loadLongHistory();
       this.cdr.markForCheck();
     });
   }
@@ -289,6 +301,53 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
     }
     this.rebuildCharts();
     this.cdr.markForCheck();
+  }
+
+  // Coinbase decoding and best-share verification run in the browser from raw data served by the device
+  public loadProof() {
+    this.systemService.getProof().pipe(takeUntil(this.destroy$)).subscribe({
+      next: p => {
+        this.proofRaw = p;
+        this.decodeCoinbase(p?.template);
+        this.proofError = '';
+        try {
+          this.proof = p?.best ? buildProof(p.best) : null;
+        } catch (e) {
+          this.proof = null;
+          this.proofError = String(e);
+        }
+        this.cdr.markForCheck();
+      },
+      error: () => { this.proofError = 'Proof data unavailable'; this.cdr.markForCheck(); }
+    });
+  }
+
+  private decodeCoinbase(t: Template | undefined) {
+    this.coinbase = null;
+    this.coinbaseTpl = t ?? null;
+    this.coinbaseError = '';
+    if (!t) return;
+    try {
+      const raw = buildCoinbase(t, '00'.repeat(t.extranonce2Len));
+      this.coinbaseHex = Array.from(raw, b => b.toString(16).padStart(2, '0')).join('');
+      this.coinbase = parseCoinbase(raw);
+    } catch (e) {
+      this.coinbaseError = String(e);
+    }
+  }
+
+  get versionBitsHex(): string {
+    return ((this.proofRaw?.best?.versionBits ?? 0) >>> 0).toString(16).padStart(8, '0');
+  }
+
+  public isUserOutput(address: string): boolean {
+    const user = (this.info?.stratumUser ?? '').split('.')[0];
+    return !!address && address === user;
+  }
+
+  public btc(sats: bigint): string {
+    const s = sats.toString().padStart(9, '0');
+    return s.slice(0, -8) + '.' + s.slice(-8);
   }
 
   public toggleChart() {

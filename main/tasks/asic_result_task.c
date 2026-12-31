@@ -16,6 +16,7 @@
 #include "asic.h"
 #include "freertos/task.h"
 #include "scoreboard.h"
+#include "proof.h"
 #include "self_test.h"
 
 static const char *TAG = "asic_result";
@@ -205,6 +206,9 @@ void ASIC_result_task(void *pvParameters)
         //log the ASIC response
         ESP_LOGI(TAG, "ID: %s, ASIC nr: %d, Core: %d/%d, ver: %08" PRIX32 " Nonce %08" PRIX32 " diff %.1f of %g.", active_job->jobid, asic_result->asic_nr, asic_result->core_id, asic_result->small_core_id, asic_result->rolled_version, asic_result->nonce, nonce_diff, active_job->pool_diff);
 
+        if ((uint64_t) nonce_diff > GLOBAL_STATE->SYSTEM_MODULE.best_session_nonce_diff) {
+            proof_capture(active_job, asic_result->rolled_version, asic_result->nonce, nonce_diff, version_bits);
+        }
         SYSTEM_notify_found_nonce(GLOBAL_STATE, nonce_diff, active_job->target);
 
         scoreboard_add(&GLOBAL_STATE->SYSTEM_MODULE.scoreboard, nonce_diff, active_job->jobid, active_job->extranonce2, active_job->ntime, asic_result->nonce, version_bits);

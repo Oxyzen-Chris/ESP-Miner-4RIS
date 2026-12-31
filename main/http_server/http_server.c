@@ -28,6 +28,7 @@
 
 #include "cJSON.h"
 #include "global_state.h"
+#include "proof.h"
 #include "nvs_config.h"
 #include "system.h"
 #include "connect.h"
@@ -1765,6 +1766,25 @@ static esp_err_t GET_scoreboard(httpd_req_t * req)
     return res;
 }
 
+static esp_err_t GET_proof(httpd_req_t * req)
+{
+    if (is_network_allowed(req) != ESP_OK) {
+        return httpd_resp_send_err(req, HTTPD_401_UNAUTHORIZED, "Unauthorized");
+    }
+    httpd_resp_set_type(req, "application/json");
+    if (set_cors_headers(req) != ESP_OK) {
+        httpd_resp_send_500(req);
+        return ESP_OK;
+    }
+    cJSON * root = proof_to_json();
+    if (root == NULL) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+    }
+    esp_err_t res = HTTP_send_json(req, root, &api_common_prebuffer_len);
+    cJSON_Delete(root);
+    return res;
+}
+
 esp_err_t POST_WWW_update(httpd_req_t * req)
 {
     if (is_network_allowed(req) != ESP_OK) {
@@ -2059,6 +2079,14 @@ esp_err_t start_rest_server(GlobalState * global_state)
         .user_ctx = rest_context
     };
     register_uri(server, &scoreboard_get_uri);
+
+    httpd_uri_t proof_get_uri = {
+        .uri = "/api/system/proof",
+        .method = HTTP_GET,
+        .handler = GET_proof,
+        .user_ctx = rest_context
+    };
+    register_uri(server, &proof_get_uri);
 
     /* URI handler for WiFi scan */
     httpd_uri_t wifi_scan_get_uri = {

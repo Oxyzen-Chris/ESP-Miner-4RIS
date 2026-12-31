@@ -1,5 +1,5 @@
 @if (info; as i) {
-<div class="ed">
+<div class="ed" appCardReorder #reorder="appCardReorder">
   <!-- Quick status strip (mostly useful on mobile) -->
   <div class="quick-strip">
     <span class="qs-health" [ngClass]="healthClass"><i class="pi pi-heart-fill"></i> <b data-no-i18n>{{ healthScore }}</b></span>
@@ -41,6 +41,7 @@
     <div class="card-head">
       <div class="label">PERFORMANCE OVER TIME</div>
       <div class="tools">
+        <button class="btn" (click)="reorder.reset()" title="Drag any card to move it. Click to restore the default layout." data-no-i18n><i class="pi pi-th-large"></i></button>
         @for (r of ranges; track r.h) {
           <button class="btn" [class.active]="rangeHours === r.h" (click)="setRange(r.h)" data-no-i18n>{{ r.label }}</button>
         }
@@ -407,7 +408,61 @@
     <div class="card-head"><div class="label">CLOCK DELAY — ERRORS &amp; HASHRATE SINCE LAST RESTART</div></div>
     <div class="chart-box small"><app-chart [data]="regChart" [options]="regOptions"></app-chart></div>
   </div>
-</div>
+  <h3 class="section">6 · Coinbase transaction (decoded)</h3>
+  <div class="grid-detail">
+    <div class="card wide">
+      @if (coinbase; as cb) {
+        <div class="sub">The coinbase is the first transaction of the block: it pays the reward to the addresses below. extranonce2 is shown as zeros (the ASIC works on many extranonce2 values).</div>
+        <div class="kv"><span>Block height</span><b data-no-i18n>{{ cb.height ?? '-' }}</b></div>
+        <div class="kv"><span>Pool tag (scriptSig)</span><b data-no-i18n>{{ cb.tag || '-' }}</b></div>
+        <div class="kv"><span>Size / version / locktime</span><b data-no-i18n>{{ cb.size }} B / {{ cb.version }} / {{ cb.locktime }}</b></div>
+        <div class="kv"><span>Extranonce1 / extranonce2 size</span><b class="mono" data-no-i18n>{{ coinbaseTpl?.extranonce1 }} / {{ coinbaseTpl?.extranonce2Len }} B</b></div>
+        @for (o of cb.outputs; track $index) {
+          <div class="sub" style="margin-top:.6rem"><b data-no-i18n>Output #{{ $index }} — {{ o.info.type }}</b>
+            @if (isUserOutput(o.info.address)) { <b style="color:#4ade80"> ← your payout address</b> }
+          </div>
+          <div class="kv"><span>Value</span><b data-no-i18n>{{ btc(o.value) }} BTC</b></div>
+          @if (o.info.address) {
+            <div class="kv"><span>Wallet address</span><b class="mono" data-no-i18n>{{ o.info.address }}</b></div>
+          }
+          <div class="kv"><span>scriptPubKey (hex)</span></div>
+          <div class="hexblock" data-no-i18n>{{ o.scriptHex }}</div>
+          <div class="kv"><span>scriptPubKey (decoded)</span></div>
+          <div class="hexblock" data-no-i18n>{{ o.info.asm }}</div>
+        }
+        <div class="kv" style="margin-top:.6rem"><span>Full coinbase transaction (hex)</span></div>
+        <div class="hexblock" data-no-i18n>{{ coinbaseHex }}</div>
+      } @else {
+        <div class="sub">{{ coinbaseError || 'Waiting for the first job (Stratum V1).' }}</div>
+      }
+    </div>
+  </div>
+
+  <h3 class="section">7 · Best share proof (session)</h3>
+  <div class="grid-detail">
+    <div class="card wide">
+      @if (proof; as p) {
+        <div class="sub">The SHA-256 is computed by the ASIC; this card recomputes it in your browser from the exact data of the best share to prove the score.</div>
+        <div class="kv"><span>Session best (device)</span><b data-no-i18n>{{ p.difficulty | number:'1.0-0' }}</b></div>
+        <div class="kv"><span>Recomputed here</span><b data-no-i18n>{{ p.recomputedDifficulty | number:'1.0-0' }} {{ p.matches ? '✔' : '✘' }}</b></div>
+        <div class="kv"><span>Leading zero bits of the hash</span><b data-no-i18n>{{ p.leadingZeroBits }}</b></div>
+        <div class="kv"><span>Job / extranonce2</span><b class="mono" data-no-i18n>{{ proofRaw?.best?.jobId }} / {{ proofRaw?.best?.extranonce2 }}</b></div>
+        <div class="kv"><span>Nonce</span><b class="mono" data-no-i18n>0x{{ p.header.nonce }}</b></div>
+        <div class="kv"><span>Version rolled bits</span><b class="mono" data-no-i18n>0x{{ versionBitsHex }}</b></div>
+        <div class="sub eq">difficulty = 0xFFFF × 2²⁰⁸ ÷ SHA256(SHA256(header))</div>
+        <div class="sub eq">header = version ‖ previous block ‖ merkle root ‖ time ‖ nBits ‖ nonce (80 bytes)</div>
+        @if (!p.coinbaseAvailable) {
+          <div class="sub">The coinbase of this share is no longer in memory (the block template changed before capture): header and hash are verified, the merkle chain is not.</div>
+        }
+        @for (s of p.steps; track $index) {
+          <div class="sub" style="margin-top:.5rem"><b>{{ s.label }}</b> — <span data-no-i18n>{{ s.formula }}</span></div>
+          <div class="hexblock" data-no-i18n>{{ s.value }}</div>
+        }
+      } @else {
+        <div class="sub">{{ proofError || 'No share captured yet since the last restart.' }}</div>
+      }
+    </div>
+  </div></div>
 } @else {
   <div class="ed"><div class="card">Loading…</div></div>
 }
