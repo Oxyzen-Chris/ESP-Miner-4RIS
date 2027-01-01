@@ -170,13 +170,29 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
 
   onHuntMaxChange(value: string) {
     const f = Math.round(Number(value));
-    if (!Number.isFinite(f) || f < 690 || f > 800) {
-      this.toastr.error('Hunt ceiling must be between 690 and 800 MHz');
+    if (!Number.isFinite(f) || f < 690 || f > 900) {
+      this.toastr.error('Hunt ceiling must be between 690 and 900 MHz');
       return;
     }
     this.systemService.updateSystem('', { autotuneHuntMaxFreq: f }).subscribe({
       next: () => this.toastr.success('Hunt ceiling saved'),
       error: () => this.toastr.error('Failed to save the hunt ceiling')
+    });
+  }
+
+  get stableRef(): { f: number; v: number; t: number; vr: number; p: number; ghs: number; jth: number; date: string } | null {
+    const a = (this.info?.autotuneRef ?? '').split(',').map(Number);
+    if (a.length < 7 || a.slice(0, 7).some(x => !Number.isFinite(x)) || !a[0]) return null;
+    return { f: a[0], v: a[1], t: a[2], vr: a[3], p: a[4], ghs: a[5], jth: a[6],
+      date: a[7] > 1e9 ? new Date(a[7] * 1000).toLocaleString(this.i18n.locale) : '' };
+  }
+
+  restoreRef() {
+    const r = this.stableRef;
+    if (!r) return;
+    this.systemService.updateSystem('', { frequency: r.f, coreVoltage: r.v, autotuneHuntMaxFreq: r.f }).subscribe({
+      next: () => this.toastr.success('Stable reference restored'),
+      error: () => this.toastr.error('Failed to restore the stable reference')
     });
   }
 

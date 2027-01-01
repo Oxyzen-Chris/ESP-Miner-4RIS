@@ -122,6 +122,9 @@ static void system_api_add_telemetry(cJSON *root, GlobalState *g) {
         char * vfail = nvs_config_get_string(NVS_CONFIG_AUTOTUNE_VFAIL);
         cJSON_AddStringToObject(root, "autotuneVfail", vfail ? vfail : "");
         free(vfail);
+        char * aref = nvs_config_get_string(NVS_CONFIG_AUTOTUNE_REF);
+        cJSON_AddStringToObject(root, "autotuneRef", aref ? aref : "");
+        free(aref);
         asic_rx_stats_t rx;
         asic_get_rx_stats(&rx);
         cJSON_AddNumberToObject(root, "uartFramesOk", rx.frames_ok);

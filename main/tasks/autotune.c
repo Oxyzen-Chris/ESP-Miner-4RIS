@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "global_state.h"
@@ -16,13 +17,16 @@ static const char * TAG = "autotune";
 // Search bounds (never exceeded unless the user already configured higher values)
 #define AT_F_MIN_MHZ        400.0f
 #define AT_F_MAX_MHZ        690.0f   // hardware maximum; the per-device ceiling is the NVS key at_fmax (v3.1.6)
-#define AT_F_HUNT_MAX_MHZ   800.0f   // v3.1.22: block hunt mode ceiling (NVS at_hfmax, 690..800)
+#define AT_F_HUNT_MAX_MHZ   900.0f   // v3.1.26: block hunt mode ceiling (NVS at_hfmax, 690..900)
 #define AT_V_MAX_MV         1200
+#define AT_V_HUNT_MAX_MV    1250     // v3.1.26: hunt mode may climb voltage further above 800 MHz
+#define AT_REF_WINDOWS      3        // v3.1.26: consecutive clean windows (~9 min) before a point becomes the stable reference
+#define AT_V_PARSE_MAX_MV   1300     // accepted when reading the voltage maps
 #define AT_FAST_STEP_MHZ    10.0f    // v3.1.5: bigger step while far from the ceiling
 #define AT_FAST_MARGIN_MHZ  20.0f    // use the big step only if at least this far below the ceiling
 #define AT_RETUNE_US        (6LL * 3600 * 1000000) // v3.1.5: re-run the voltage descent every 6 h at the ceiling
 #define AT_MAP_F0           400      // voltage memory: 5 MHz slots from 400 MHz
-#define AT_MAP_N            81       // 400..800 MHz
+#define AT_MAP_N            101      // 400..900 MHz
 #define AT_V_MIN_MV         1000     // v3.1.4: undervolt floor
 #define AT_DESC_ERR_PCT     1.0f     // v3.1.4: keep lowering voltage while errors stay below this
 #define AT_STEP_MHZ         5.0f
@@ -46,8 +50,8 @@ static const char * TAG = "autotune";
 #define AT_HUNT_SOFT_TEMP_MAX_C 66
 #define AT_HUNT_HARD_MARGIN_C   4.0f
 #define AT_HUNT_SOFT_VR_TEMP_C  82.0f
-#define AT_HUNT_SOFT_POWER_W    28.0f
-#define AT_HUNT_HARD_POWER_W    30.0f
+#define AT_HUNT_SOFT_POWER_W    32.0f   // v3.1.26: 850+ MHz needs ~30 W (was 28 / 30)
+#define AT_HUNT_HARD_POWER_W    35.0f
 
 // Stability criteria, averaged over a window
 #define AT_ERR_OK_PCT       1.8f    // below: stable, may climb
@@ -101,11 +105,15 @@ static struct {
     double dom_min_ratio_sum;
     double dom_sum[AT_MAX_DOMAINS];
     uint32_t dom_n;
+    float ok_f;
+    uint16_t ok_v;
+    uint8_t ok_n;
 } s;
 
 static float soft_temp(void)  { return s.hunt ? (float) s.hunt_temp_cfg : AT_SOFT_TEMP_C; }
 static float hard_temp(void)  { return s.hunt ? (float) s.hunt_temp_cfg + AT_HUNT_HARD_MARGIN_C : AT_HARD_TEMP_C; }
 static float soft_vr(void)    { return s.hunt ? AT_HUNT_SOFT_VR_TEMP_C : AT_SOFT_VR_TEMP_C; }
+static uint16_t v_cap(void) { return s.hunt ? AT_V_HUNT_MAX_MV : AT_V_MAX_MV; }
 static float soft_power(void) { return s.hunt ? AT_HUNT_SOFT_POWER_W : AT_SOFT_POWER_W; }
 static float hard_power(void) { return s.hunt ? AT_HUNT_HARD_POWER_W : AT_HARD_POWER_W; }
 
@@ -140,7 +148,7 @@ static void vmap_load(void)
         if (*end != ':') break;
         long v = strtol(end + 1, &end, 10);
         int i = vmap_slot((float) f);
-        if (i >= 0 && v >= AT_V_MIN_MV && v <= AT_V_MAX_MV) vmap[i] = (uint16_t) v;
+        if (i >= 0 && v >= AT_V_MIN_MV && v <= AT_V_PARSE_MAX_MV) vmap[i] = (uint16_t) v;
         if (*end != ',') break;
         p = end + 1;
     }
@@ -195,7 +203,7 @@ static void vfail_load(void)
         if (*end != ':') break;
         long v = strtol(end + 1, &end, 10);
         int i = vmap_slot((float) f);
-        if (i >= 0 && v >= AT_V_MIN_MV && v <= AT_V_MAX_MV) vfail[i] = (uint16_t) v;
+        if (i >= 0 && v >= AT_V_MIN_MV && v <= AT_V_PARSE_MAX_MV) vfail[i] = (uint16_t) v;
         if (*end != ',') break;
         p = end + 1;
     }
@@ -300,7 +308,7 @@ static void start(GlobalState * g, int64_t now)
     bool overheat_changed = pm->overheat_events != s.overheat_events;
     s.overheat_events = pm->overheat_events;
     s.v_raises = 0;
-    s.descending = !overheat_changed; // undervolt search, not after an overheat
+    s.descending = !overheat_changed && !s.hunt; // undervolt search, not after an overheat; hunt climbs first (v3.1.26), the retune at the ceiling descends later
     s.desc_start_v = s.v;
     s.t_desc_us = now;
     s.last_step = AT_STEP_MHZ;
@@ -332,6 +340,21 @@ static void backoff(GlobalState * g, int64_t now, const char * why)
     s.v_raises = 0;
     ESP_LOGW(TAG, "Back-off (%s): %.0f -> %.0f MHz, ceiling %.0f MHz", why, failed, s.f, s.ceil_f);
     set_state(g, AUTOTUNE_SETTLING, now);
+}
+
+// v3.1.26: keep the best point proven stable (clean windows, no soft limit hit) so it can be restored later
+static void ref_update(float f, uint16_t v, float t, float vr, float p, float ghs, float jth)
+{
+    float rf = 0;
+    unsigned rv = 0;
+    char * cur = nvs_config_get_string(NVS_CONFIG_AUTOTUNE_REF);
+    if (cur && cur[0]) sscanf(cur, "%f,%u", &rf, &rv);
+    free(cur);
+    if (!(f > rf || (f == rf && v < rv))) return;
+    char buf[96];
+    snprintf(buf, sizeof(buf), "%.0f,%u,%.1f,%.1f,%.1f,%.0f,%.1f,%lld", f, (unsigned) v, t, vr, p, ghs, jth, (long long) time(NULL));
+    nvs_config_set_string(NVS_CONFIG_AUTOTUNE_REF, buf);
+    ESP_LOGI(TAG, "Stable reference saved: %s", buf);
 }
 
 static void evaluate(GlobalState * g, int64_t now)
@@ -369,7 +392,7 @@ static void evaluate(GlobalState * g, int64_t now)
     bool comm_unstable = comm > AT_COMM_MAX;
     bool unstable = volt_unstable || comm_unstable;
     bool soft_block = s.temp_max > soft_temp() || s.vr_max > soft_vr() || power > soft_power() || (!s.hunt && jth > jth_max) || thermal_rising;
-    bool v_room = s.v_raises < AT_MAX_V_RAISES && s.v + AT_STEP_MV <= (s.base_v > AT_V_MAX_MV ? s.base_v : AT_V_MAX_MV);
+    bool v_room = s.v_raises < AT_MAX_V_RAISES && s.v + AT_STEP_MV <= (s.base_v > v_cap() ? s.base_v : v_cap());
 
     const float win_f = s.f;
     const bool was_desc = s.descending;
@@ -443,6 +466,18 @@ static void evaluate(GlobalState * g, int64_t now)
             action = "stable -> hold";
         }
     }
+
+    bool clean = !unstable && err <= AT_DESC_ERR_PCT && !soft_block && !was_desc;
+    if (!clean) {
+        s.ok_n = 0;
+    } else if (win_f == s.ok_f && win_v == s.ok_v) {
+        if (s.ok_n < 255) s.ok_n++;
+    } else {
+        s.ok_f = win_f;
+        s.ok_v = win_v;
+        s.ok_n = 1;
+    }
+    if (s.ok_n >= AT_REF_WINDOWS) ref_update(win_f, win_v, s.temp_max, s.vr_max, power, pm->expected_hashrate * (1.0f - err / 100.0f), jth);
 
     ESP_LOGI(TAG, "Window %.0f MHz/%u mV: err %.2f%% ratio %.2f P %.1fW %.1fJ/TH Tmax %.1fC VRmax %.1fC comm_err %u dom %.2f(d%d) trend %.2fC/min pred10 %.1fC => %s",
              win_f, win_v, err, ratio, power, jth, s.temp_max, s.vr_max, (unsigned) comm, balance, weak,

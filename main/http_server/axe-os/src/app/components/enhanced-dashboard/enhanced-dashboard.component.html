@@ -199,7 +199,7 @@
       </div>
       <div class="kv"><span>Last action</span><b data-no-i18n>{{ i.autotuneAction || '-' }}</b></div>
       <div class="kv"><span>Reason</span><b>{{ autotuneReason }}</b></div>
-      <div class="kv"><span>Target</span><b>{{ i.targetFrequency ?? i.frequency }} MHz → ceiling {{ i.autotuneMaxFreq ?? '-' }} MHz</b></div>
+      <div class="kv"><span>Target</span><b>{{ i.targetFrequency ?? i.frequency }} MHz → ceiling {{ (i.autotuneHunt === 1 ? i.autotuneHuntMaxFreq : i.autotuneMaxFreq) ?? '-' }} MHz</b></div>
       <div class="kv"><span>Window errors</span><b>{{ (i.autotuneErrorPct ?? 0) | number:'1.2-2' }}%</b></div>
       <div class="kv"><span>Window J/TH</span><b>{{ (i.autotuneJth ?? 0) | number:'1.1-1' }}</b></div>
     </div>
@@ -226,7 +226,7 @@
         <option value="1" [selected]="i.autotuneHunt === 1">Enable</option>
       </select>
       <div class="kv"><span>Hunt ceiling</span>
-        <input class="reg-select" type="number" min="690" max="800" step="5" style="width:5.5rem" [value]="i.autotuneHuntMaxFreq ?? 750" (change)="onHuntMaxChange($any($event.target).value)" data-no-i18n> MHz
+        <input class="reg-select" type="number" min="690" max="900" step="5" style="width:5.5rem" [value]="i.autotuneHuntMaxFreq ?? 775" (change)="onHuntMaxChange($any($event.target).value)" data-no-i18n> MHz
       </div>
       <div class="kv"><span>Hunt ASIC limit</span>
         <select class="reg-select" (change)="onHuntTempChange($any($event.target).value)" data-no-i18n>
@@ -236,6 +236,21 @@
         </select>
       </div>
       <div class="sub">Hashrate first: J/TH limit ignored, ASIC soft limit as set above (hard limit 4 °C higher, firmware throttle at 75 °C), VR 82 °C / 28 W. More heat, power and wear. Requires autotune.</div>
+    </div>
+
+    <div class="card">
+      <div class="label"><i class="pi pi-bookmark"></i> Stable reference (at_ref)</div>
+      @if (stableRef; as r) {
+        <div class="kv"><span>Frequency / voltage</span><b>{{ r.f }} MHz / {{ r.v }} mV</b></div>
+        <div class="kv"><span>Hashrate</span><b>{{ r.ghs }} GH/s</b></div>
+        <div class="kv"><span>ASIC / VR</span><b>{{ r.t }} °C / {{ r.vr }} °C</b></div>
+        <div class="kv"><span>Power</span><b>{{ r.p }} W · {{ r.jth }} J/TH</b></div>
+        @if (r.date) { <div class="kv"><span>Saved</span><b>{{ r.date }}</b></div> }
+        <button class="reg-select" (click)="restoreRef()">Return to reference</button>
+        <div class="sub">Best point that ran clean for about 9 minutes (errors ≤ 1 %, no soft limit hit). The button sets this frequency and voltage and caps the hunt ceiling there.</div>
+      } @else {
+        <div class="sub">No stable point recorded yet</div>
+      }
     </div>
 
     <div class="card">
