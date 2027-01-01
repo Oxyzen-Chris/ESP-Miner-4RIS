@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { ToastrService } from 'ngx-toastr';
 import { ModalComponent } from '../modal/modal.component';
-import { Subject, forkJoin, of, takeUntil } from 'rxjs';
+import { Subject, forkJoin, of, takeUntil, timer } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { SystemInfo as ISystemInfo, SystemHistory } from 'src/app/generated/models';
 import { I18nService } from 'src/app/i18n/i18n.service';
@@ -22,6 +22,26 @@ interface Point {
   eraw?: number;
   exp?: number;
 }
+
+export interface FleetRow {
+  host: string;
+  online: boolean;
+  name: string;
+  version: string;
+  freq: number;
+  volt: number;
+  hr: number;
+  hr1h: number;
+  asic: number;
+  vr: number;
+  power: number;
+  err: number;
+  hunt: boolean;
+  status: '' | 'warn' | 'bad';
+}
+
+const FLEET_KEY = 'axeos.fleet.v1';
+const FLEET_POLL_MS = 10_000;
 
 interface VmapEntry { freq: number; mv: number; }
 export interface HealthAlert { level: 'bad' | 'warn'; msg: string; }
@@ -85,6 +105,71 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
   public tuneOptions: any = this.buildOptions('MHz', 'Err % / J/TH');
   public vmap: VmapEntry[] = [];
   public vfail: VmapEntry[] = [];
+
+  public fleetHosts: string[] = this.loadFleetHosts();
+  public fleet: FleetRow[] = [];
+
+  private loadFleetHosts(): string[] {
+    try {
+      const a = JSON.parse(localStorage.getItem(FLEET_KEY) ?? 'null');
+      if (Array.isArray(a) && a.length) return a.map(String);
+    } catch { /* ignore */ }
+    return [location.host];
+  }
+
+  setFleet(value: string) {
+    const hosts = value.split(/[\s,;]+/).map(h => h.replace(/^https?:\/\//, '').replace(/\/.*$/, '').trim()).filter(h => h);
+    this.fleetHosts = Array.from(new Set(hosts.length ? hosts : [location.host]));
+    localStorage.setItem(FLEET_KEY, JSON.stringify(this.fleetHosts));
+    this.pollFleet();
+  }
+
+  private async fetchFleetRow(host: string): Promise<FleetRow> {
+    const ac = new AbortController();
+    const to = setTimeout(() => ac.abort(), 4000);
+    try {
+      const r = await fetch(`${location.protocol}//${host}/api/system/info`, { signal: ac.signal });
+      const j: any = await r.json();
+      const temp = Number(j.temp ?? 0), vr = Number(j.vrTemp ?? 0), err = Number(j.errorPercentage ?? 0);
+      return {
+        host, online: true, name: String(j.hostname ?? ''), version: String(j.version ?? ''),
+        freq: Number(j.targetFrequency ?? j.frequency ?? 0), volt: Number(j.coreVoltage ?? 0),
+        hr: Number(j.hashRate ?? 0), hr1h: Number(j.hashRate_1h ?? 0) || Number(j.hashRate ?? 0),
+        asic: temp, vr, power: Number(j.power ?? 0), err, hunt: j.autotuneHunt === 1,
+        status: temp >= 70 || vr >= 85 ? 'bad' : err >= 3 || vr >= 80 ? 'warn' : ''
+      };
+    } catch {
+      return { host, online: false, name: '', version: '', freq: 0, volt: 0, hr: 0, hr1h: 0, asic: 0, vr: 0, power: 0, err: 0, hunt: false, status: 'bad' };
+    } finally {
+      clearTimeout(to);
+    }
+  }
+
+  private async pollFleet() {
+    const rows = await Promise.all(this.fleetHosts.map(h => this.fetchFleetRow(h)));
+    this.fleet = rows;
+    this.netDiffFleet = this.info?.networkDifficulty ?? this.netDiffFleet;
+    this.cdr.markForCheck();
+  }
+
+  private netDiffFleet = 0;
+
+  // Odds are additive: each ASIC draws independently, so the fleet odds are those of the summed hashrate
+  get fleetTotals(): { online: number; total: number; hr: number; hr1h: number; power: number; jth: number;
+    odds: { meanYears: number; day: number; month: number; year: number } | null } {
+    const on = this.fleet.filter(r => r.online);
+    const hr = on.reduce((a, r) => a + r.hr, 0);
+    const hr1h = on.reduce((a, r) => a + r.hr1h, 0);
+    const power = on.reduce((a, r) => a + r.power, 0);
+    const d = this.netDiffFleet;
+    let odds = null;
+    if (hr1h > 0 && d > 0) {
+      const meanS = (d * 4294967296) / (hr1h * 1e9);
+      const p = (s: number) => -Math.expm1(-s / meanS) * 100;
+      odds = { meanYears: meanS / 31557600, day: p(86400), month: p(2629800), year: p(31557600) };
+    }
+    return { online: on.length, total: this.fleet.length, hr, hr1h, power, jth: hr > 0 ? power / (hr / 1000) : 0, odds };
+  }
 
   @ViewChild('restartModal') restartModal?: ModalComponent;
 
@@ -278,6 +363,7 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit() {
+    timer(0, FLEET_POLL_MS).pipe(takeUntil(this.destroy$)).subscribe(() => this.pollFleet());
     this.restoreHistory();
     this.rebuildCharts();
 

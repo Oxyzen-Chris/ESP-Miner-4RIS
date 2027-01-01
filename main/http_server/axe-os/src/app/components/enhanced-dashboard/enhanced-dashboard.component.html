@@ -164,6 +164,43 @@
     </div>
   </div>
 
+  <h3 class="section">Fleet · Combined hashrate</h3>
+  <div class="card wide">
+    @if (fleetTotals; as f) {
+      <div class="kv"><span>Devices online</span><b data-no-i18n>{{ f.online }} / {{ f.total }}</b></div>
+      <div class="kv"><span>Combined hashrate</span><b data-no-i18n>{{ f.hr | number:'1.0-0' }} GH/s ({{ f.hr / 1000 | number:'1.2-2' }} TH/s)</b></div>
+      <div class="kv"><span>Combined hashrate (1 h average)</span><b data-no-i18n>{{ f.hr1h / 1000 | number:'1.2-2' }} TH/s</b></div>
+      <div class="kv"><span>Total power</span><b data-no-i18n>{{ f.power | number:'1.1-1' }} W · {{ f.jth | number:'1.1-1' }} J/TH</b></div>
+      @if (f.odds; as o) {
+        <div class="kv"><span>Mean time per block (fleet)</span><b data-no-i18n>{{ o.meanYears | number:'1.0-0' }} {{ yearsLabel }}</b></div>
+        <div class="kv"><span>Chance per day / month / year</span><b data-no-i18n>{{ o.day | number:'1.5-5' }} % / {{ o.month | number:'1.4-4' }} % / {{ o.year | number:'1.3-3' }} %</b></div>
+      }
+      <div class="sub">Each ASIC draws independently, so the fleet odds are simply those of the summed hashrate. Every device gets its own extranonce from the pool: no work is duplicated.</div>
+      <table class="fleet">
+        <tr><th>Device</th><th>MHz / mV</th><th>GH/s</th><th>ASIC / VR</th><th>W</th><th>Err</th><th>Version</th></tr>
+        @for (r of fleet; track r.host) {
+          <tr [class.bad-text]="r.status === 'bad'">
+            <td data-no-i18n>{{ r.name || r.host }} <small>{{ r.host }}</small>{{ r.hunt ? ' 🎯' : '' }}</td>
+            @if (r.online) {
+              <td data-no-i18n>{{ r.freq }} / {{ r.volt }}</td>
+              <td data-no-i18n>{{ r.hr | number:'1.0-0' }}</td>
+              <td data-no-i18n>{{ r.asic | number:'1.0-1' }} / {{ r.vr | number:'1.0-0' }} °C</td>
+              <td data-no-i18n>{{ r.power | number:'1.1-1' }}</td>
+              <td data-no-i18n>{{ r.err | number:'1.1-1' }} %</td>
+              <td data-no-i18n>{{ r.version }}</td>
+            } @else {
+              <td colspan="6">Offline</td>
+            }
+          </tr>
+        }
+      </table>
+      <div class="kv"><span>Devices (IP or host, comma separated)</span>
+        <input class="reg-select" style="width:60%" [value]="fleetHosts.join(', ')" (change)="setFleet($any($event.target).value)" data-no-i18n>
+      </div>
+      <div class="sub">The list is stored in this browser. The browser queries each device directly (same local network).</div>
+    }
+  </div>
+
   <!-- 4RiS autotune section -->
   <h3 class="section">4RiS · Autotune &amp; diagnostics</h3>
   <div class="card wide">
