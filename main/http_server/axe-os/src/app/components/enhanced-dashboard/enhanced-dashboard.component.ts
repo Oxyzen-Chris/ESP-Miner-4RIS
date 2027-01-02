@@ -41,6 +41,7 @@ export interface FleetRow {
 }
 
 const FLEET_KEY = 'axeos.fleet.v1';
+const FLEET_SCANNED_KEY = 'axeos.fleet.scanned.v1';
 const FLEET_POLL_MS = 10_000;
 
 interface VmapEntry { freq: number; mv: number; }
@@ -110,17 +111,62 @@ export class EnhancedDashboardComponent implements OnInit, OnDestroy {
   public fleet: FleetRow[] = [];
 
   private loadFleetHosts(): string[] {
+    let stored: string[] | null = null;
     try {
       const a = JSON.parse(localStorage.getItem(FLEET_KEY) ?? 'null');
-      if (Array.isArray(a) && a.length) return a.map(String);
+      if (Array.isArray(a) && a.length) stored = a.map(String);
     } catch { /* ignore */ }
-    return [location.host];
+    // first use in this browser: discover the miners of the local network automatically
+    if (!localStorage.getItem(FLEET_SCANNED_KEY)) queueMicrotask(() => this.scanFleet());
+    return stored ?? [location.host];
   }
 
   setFleet(value: string) {
     const hosts = value.split(/[\s,;]+/).map(h => h.replace(/^https?:\/\//, '').replace(/\/.*$/, '').trim()).filter(h => h);
     this.fleetHosts = Array.from(new Set(hosts.length ? hosts : [location.host]));
     localStorage.setItem(FLEET_KEY, JSON.stringify(this.fleetHosts));
+    this.pollFleet();
+  }
+
+  public fleetScanning = false;
+  public fleetScanFound = -1;
+
+  // Probes the /24 of this device for other miners (same discovery idea as the Swarm page) and merges them into the list
+  async scanFleet() {
+    if (this.fleetScanning) return;
+    const own = (this.info as any)?.ipv4 ?? (this.info as any)?.hostip ?? '';
+    const isIp = (s: string) => /^\d+\.\d+\.\d+\.\d+$/.test(s);
+    const base = isIp(location.hostname) ? location.hostname : isIp(own) ? own : '';
+    if (!base) {
+      this.toastr.warning('Cannot determine the local subnet: open this page by IP address');
+      return;
+    }
+    const prefix = base.split('.').slice(0, 3).join('.');
+    this.fleetScanning = true;
+    this.fleetScanFound = 0;
+    this.cdr.markForCheck();
+    const found: string[] = [];
+    const queue = Array.from({ length: 254 }, (_, i) => `${prefix}.${i + 1}`);
+    const probe = async (ip: string) => {
+      const ac = new AbortController();
+      const to = setTimeout(() => ac.abort(), 2500);
+      try {
+        const r = await fetch(`${location.protocol}//${ip}/api/system/info`, { signal: ac.signal });
+        const j: any = await r.json();
+        if (j && j.ASICModel && j.hashRate !== undefined) found.push(ip);
+      } catch { /* no miner here */ } finally { clearTimeout(to); }
+    };
+    const worker = async () => { for (let ip = queue.shift(); ip; ip = queue.shift()) await probe(ip); };
+    await Promise.all(Array.from({ length: 64 }, worker));
+    const added = found.filter(ip => !this.fleetHosts.includes(ip));
+    const merged = Array.from(new Set([...this.fleetHosts, ...found]))
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    this.fleetHosts = merged.length ? merged : [location.host];
+    localStorage.setItem(FLEET_KEY, JSON.stringify(this.fleetHosts));
+    localStorage.setItem(FLEET_SCANNED_KEY, '1');
+    this.fleetScanFound = found.length;
+    this.fleetScanning = false;
+    if (added.length) this.toastr.success(`${added.length} miner(s) added to the fleet`);
     this.pollFleet();
   }
 

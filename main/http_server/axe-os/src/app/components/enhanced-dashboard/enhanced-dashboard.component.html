@@ -197,6 +197,10 @@
       <div class="kv"><span>Devices (IP or host, comma separated)</span>
         <input class="reg-select" style="width:60%" [value]="fleetHosts.join(', ')" (change)="setFleet($any($event.target).value)" data-no-i18n>
       </div>
+      <div class="kv"><span>Network scan</span>
+        <button class="reg-select" (click)="scanFleet()" [disabled]="fleetScanning">{{ fleetScanning ? 'Scanning…' : 'Scan the network' }}</button>
+      </div>
+      @if (fleetScanFound >= 0 && !fleetScanning) { <div class="sub" data-no-i18n>{{ fleetScanFound }} miner(s) found</div> }
       <div class="sub">The list is stored in this browser. The browser queries each device directly (same local network).</div>
     }
   </div>
